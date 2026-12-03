@@ -43,7 +43,7 @@ Status: ✅ done · 🟡 partial · ⬜ missing
 | 28 | Playback | Chapter markers | 🟡 | Next-episode prompt uses credits chapters; no chapter list |
 | 29 | Playback | Trickplay thumbnails | ⬜ | Seek-preview sprite generation and serving |
 | 30 | Playback | Chapter images | ⬜ | Extract and display chapter thumbnails |
-| 31 | Playback | Intro and credits detection | 🟡 | Near-end next-episode prompt; no fingerprint-based intro skip |
+| 31 | Playback | Intro and credits detection | ✅ | Intro timings from IntroDB with chapter fallback and a skip-intro button; credits chapters and the near-end window drive the next-episode prompt |
 | 32 | Playback | Playback speed | ✅ | Speed menu, persistence across seeks |
 | 33 | Playback | Keyboard shortcuts | ✅ | Play/pause, seek, mute, fullscreen, speed menu |
 | 34 | Playback | Picture-in-picture | ✅ | Native PiP button and state handling |

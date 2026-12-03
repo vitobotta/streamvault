@@ -8,6 +8,7 @@ import { ProgressReporter } from "../../../app/javascript/player/progress_report
 import { SubtitlePipeline } from "../../../app/javascript/player/subtitle_pipeline.js"
 import { WebVttParser } from "../../../app/javascript/player/web_vtt_parser.js"
 import { nextEpisodePromptStart } from "../../../app/javascript/player/next_episode_prompt.js"
+import { introSkipRange, introSkipVisible } from "../../../app/javascript/player/intro_skip.js"
 
 const playerModuleContext = vm.createContext({
   HlsSessionClient,
@@ -44,6 +45,8 @@ export function createVideoPlayerHarness() {
     SubtitlePipeline,
     WebVttParser,
     nextEpisodePromptStart,
+    introSkipRange,
+    introSkipVisible,
     AbortController,
     URL,
     URLSearchParams,
