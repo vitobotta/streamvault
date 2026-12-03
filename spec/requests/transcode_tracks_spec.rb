@@ -155,5 +155,17 @@ RSpec.describe "Transcode source chapter metadata", type: :request do
       expect(Media::IntroSegments).to have_received(:new)
         .with(imdb_id: "tt5875444", type: "movie", season: nil, episode: nil)
     end
+
+    it "still answers 200 with the rest of the payload when INTRODB_API_URL is unparseable" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("INTRODB_API_URL").and_return("not a url")
+
+      get transcode_tracks_path, params: { source: source }.merge(episode_params)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("intro" => nil, "duration" => 1800.5)
+      expect(response.parsed_body["chapters"].size).to eq(1)
+      expect(response.parsed_body["subtitles"].first).to include("index" => 2)
+    end
   end
 end

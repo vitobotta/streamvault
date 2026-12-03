@@ -122,7 +122,7 @@ export default class extends Controller {
       "sourceFilename", "backButton", "audioControls", "audioMenu", "audioOptions", "audioButtonLabel",
       "subtitleControls", "subtitleMenu", "subtitleOptions", "subtitleButtonLabel", "subtitleOverlay",
       "nextEpisodePrompt", "nextEpisodeButton", "nextEpisodeStatus", "nextEpisodeLabel",
-      "introPrompt", "introButton",
+      "introPrompt",
       "titleLabel", "positionLabel", "speedControls", "speedMenu", "speedButtonLabel",
       "pipButton", "pipNotice", "quality"
     ]
@@ -2352,7 +2352,9 @@ export default class extends Controller {
 
     this.introDismissed = true
     this.updateIntroPrompt()
-    this.seekToSeconds(range.end + INTRO_SKIP_LEAD_SECONDS)
+    // seekToSeconds() floors, so a fractional intro end would land back
+    // inside the intro if the lead were added without rounding up.
+    this.seekToSeconds(Math.ceil(range.end + INTRO_SKIP_LEAD_SECONDS))
   }
 
   onVideoError(e) {

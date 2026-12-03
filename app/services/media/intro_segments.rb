@@ -11,8 +11,8 @@ module Media
   class IntroSegments
     BASE_URL = "https://api.introdb.app"
     CACHE_TTL = 6.hours
-    TIMEOUT_SECONDS = 2
-    OPEN_TIMEOUT_SECONDS = 1
+    TIMEOUT_SECONDS = 1
+    OPEN_TIMEOUT_SECONDS = 0.5
     MAX_INTRO_SECONDS = 600
     EPISODE_TYPES = %w[show series].freeze
     IMDB_ID_PATTERN = /\Att\d+\z/
@@ -22,7 +22,7 @@ module Media
       @type = type.to_s
       @season = season.to_s.strip
       @episode = episode.to_s.strip
-      @connection = connection || build_connection
+      @connection = connection
       @cache = cache
       @logger = logger
     end
@@ -34,7 +34,7 @@ module Media
       cached = read_cache
       return cached[:segment] if cached.is_a?(Hash) && cached.key?(:segment)
 
-      response = @connection.get("segments", imdb_id: @imdb_id, season: @season.to_i, episode: @episode.to_i)
+      response = connection.get("segments", imdb_id: @imdb_id, season: @season.to_i, episode: @episode.to_i)
       return nil unless response.respond_to?(:success?) && response.success?
 
       segment = normalize(response.body)
@@ -126,6 +126,13 @@ module Media
         faraday.options.timeout = TIMEOUT_SECONDS
         faraday.options.open_timeout = OPEN_TIMEOUT_SECONDS
       end
+    end
+
+    # Built on first use so an unparseable INTRODB_API_URL raises inside call,
+    # where the rescue net turns it into a nil segment instead of a 500 from
+    # the tracks endpoint.
+    def connection
+      @connection ||= build_connection
     end
 
     def base_url

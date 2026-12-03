@@ -110,14 +110,25 @@ test("prompt shows inside the intro and hides once the playhead is past it", () 
 test("a skip seeks just past the intro and does not come back", () => {
   const { player, classes } = fixture()
   player.skipIntro()
-  assert.equal(player.seekedTo, 75.25)
+  assert.equal(player.seekedTo, 76)
   assert.equal(player.introDismissed, true)
   assert.equal(classes.has("hidden"), true)
   player.videoTarget.currentTime = 10
   player.updateIntroPrompt()
   assert.equal(classes.has("hidden"), true)
   player.skipIntro()
-  assert.equal(player.seekedTo, 75.25)
+  assert.equal(player.seekedTo, 76)
+})
+
+test("a fractional intro end still lands after the intro, never inside it", () => {
+  const { player } = fixture()
+  player.tracksData = { intro: intro(500, 557.5) }
+  player.videoTarget.currentTime = 540
+  player.skipIntro()
+  // seekToSeconds() floors its argument, so the assertion is on the value it
+  // receives: it must be past 557.5, not 557.75 floored back to 557.
+  assert.equal(player.seekedTo, 558)
+  assert.ok(player.seekedTo > 557.5)
 })
 
 test("no range means no button and no seek", () => {

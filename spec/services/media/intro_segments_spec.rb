@@ -105,6 +105,18 @@ RSpec.describe Media::IntroSegments do
       expect(service.call).to be_nil
     end
 
+    it "answers nil instead of raising when INTRODB_API_URL cannot be parsed" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("INTRODB_API_URL").and_return("not a url")
+
+      unconnected = described_class.new(
+        imdb_id: "tt5875444", type: "show", season: "1", episode: "1", cache: cache, logger: logger
+      )
+
+      expect(unconnected.call).to be_nil
+      expect(logger).to have_received(:error).with(/URI::InvalidURIError/)
+    end
+
     it "survives an unexpected error and logs it" do
       allow(connection).to receive(:get).and_raise(NoMethodError.new("boom"))
 

@@ -31,7 +31,6 @@ class TranscodeTracksController < ApplicationController
     end
 
     render json: result.data.to_h.merge(Media::Transcoder.cached_source_metadata(source.url)).merge(
-      intro: intro_segment,
       direct_stream_url: direct_stream_url,
       remux_direct_url: remux_direct_url
     )
@@ -60,15 +59,6 @@ class TranscodeTracksController < ApplicationController
   end
 
   private
-
-  def intro_segment
-    Media::IntroSegments.new(
-      imdb_id: params[:imdb_id],
-      type: params[:type],
-      season: params[:season],
-      episode: params[:episode]
-    ).call
-  end
 
   def direct_stream_url
     direct_stream_path(source: params[:source])
