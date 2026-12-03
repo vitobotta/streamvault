@@ -59,6 +59,26 @@ for (const segment of [
   })
 }
 
+test("a named chapter longer than any intro is not offered as one", () => {
+  const chapters = [chapter(0, 1500, "Opening"), chapter(1500, 2700, "Act Two")]
+  assert.equal(introSkipRange({ chapters, duration: 2700 }), null)
+  assert.deepEqual(introSkipRange({ chapters: [chapter(0, 600, "Opening")], duration: 2700 }),
+    { start: 0, end: 600, source: "chapter" })
+  assert.equal(introSkipRange({ chapters: [chapter(0, 601, "Opening")], duration: 2700 }), null)
+})
+
+test("a timeupdate shows the prompt inside the intro and hides it past the end", () => {
+  const { player, classes } = fixture({
+    maybeJumpContinuationGap() {}, currentTimeTarget: {}, updateSubtitleOverlay() {}, updateSeekVisuals() {},
+    updateBufferBar() {}, observePlaybackProgress() {}, updateNextEpisodePrompt() {}
+  })
+  player.onTimeUpdate()
+  assert.equal(classes.has("hidden"), false)
+  player.videoTarget.currentTime = 200
+  player.onTimeUpdate()
+  assert.equal(classes.has("hidden"), true)
+})
+
 test("visibility window starts a couple of seconds early and ends before the last frame", () => {
   const range = { start: 100, end: 160 }
   assert.equal(introSkipVisible({ range, position: 98 }), true)

@@ -65,11 +65,13 @@ RSpec.describe Media::IntroSegments do
       expect(calls.size).to eq(1)
     end
 
-    it "returns nil for a malformed body without raising" do
-      allow(response).to receive(:body).and_return("not json")
+    it "does not remember a body that is not a JSON object, so the next play retries" do
+      allow(response).to receive(:body).and_return("<html>maintenance</html>")
       stub_response(response)
 
       expect(service.call).to be_nil
+      expect(service.call).to be_nil
+      expect(calls.size).to eq(2)
     end
 
     it "rejects a segment that runs backwards, past the file or for an hour" do

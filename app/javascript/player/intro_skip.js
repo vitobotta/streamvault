@@ -3,6 +3,10 @@
 // source timeline, the same one seekToSeconds() and effectiveDuration() use.
 const INTRO_TITLE = /\b(intro|opening|opening credits|main title|title sequence)\b/i
 const END_TITLES = /\b(end credits|closing credits|end titles|ending)\b/i
+// Same ceiling the server applies to IntroDB segments
+// (Media::IntroSegments::MAX_INTRO_SECONDS). A chapter named Opening that
+// spans a whole act is not an intro, and skipping it would jump the episode.
+const MAX_INTRO_SECONDS = 600
 
 export function introSkipRange({ intro, chapters = [], duration } = {}) {
   if (!Number.isFinite(duration) || duration <= 0) return null
@@ -25,8 +29,9 @@ function segmentRange(intro, duration) {
   return { start, end, source: "introdb" }
 }
 
-// Only named, first-half chapters can be an intro. Unnamed "Chapter 01"
-// markers are segments of the episode, and anything near the end is credits.
+// Only named chapters that start in the first 60% of the file can be an intro.
+// Unnamed "Chapter 01" markers are segments of the episode, and anything near
+// the end is credits.
 function chapterRange(chapters, duration) {
   const matches = (Array.isArray(chapters) ? chapters : []).filter((chapter) => {
     const title = chapter?.title
@@ -34,7 +39,8 @@ function chapterRange(chapters, duration) {
     const end = chapter?.end_time
     return typeof title === "string" && INTRO_TITLE.test(title) && !END_TITLES.test(title) &&
       Number.isFinite(start) && Number.isFinite(end) &&
-      start >= 0 && start < duration * 0.6 && end > start && end <= duration
+      start >= 0 && start < duration * 0.6 && end > start && end <= duration &&
+      end - start <= MAX_INTRO_SECONDS
   })
   if (!matches.length) return null
 

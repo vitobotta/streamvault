@@ -37,7 +37,13 @@ module Media
       response = connection.get("segments", imdb_id: @imdb_id, season: @season.to_i, episode: @episode.to_i)
       return nil unless response.respond_to?(:success?) && response.success?
 
-      segment = normalize(response.body)
+      # Faraday's json middleware only parses a JSON content type, so a
+      # maintenance page or a proxy error served as 200 arrives here as a
+      # String. That is not an answer and must not be cached as "no intro".
+      body = response.body
+      return nil unless body.is_a?(Hash)
+
+      segment = normalize(body)
       write_cache(segment)
       segment
     rescue Faraday::TimeoutError
