@@ -42,6 +42,19 @@ RSpec.describe MediaProfileService do
     allow(Media::Transcoder).to receive(:selectable_subtitle_tracks) { |tracks| tracks }
   end
 
+  it "carries the intro segment resolved alongside the probe and subtitle search" do
+    segment = { start_seconds: 514.0, end_seconds: 557.0, source: "introdb" }
+    allow(Media::IntroSegments).to receive(:new)
+      .and_return(instance_double(Media::IntroSegments, call: segment))
+
+    result = service.call
+
+    expect(result).to be_success
+    expect(result.data.intro).to eq(segment)
+    expect(Media::IntroSegments).to have_received(:new)
+      .with(imdb_id: "tt1375666", type: "movie", season: nil, episode: nil)
+  end
+
   it "identifies a safe H.264 MP4 with AAC as direct and remux playable" do
     result = service.call
 

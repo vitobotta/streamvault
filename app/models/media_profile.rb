@@ -3,7 +3,7 @@
 class MediaProfile
   ATTRIBUTES = %i[
     audio subtitles video_codec video_codec_tag video_width video_height video_pix_fmt
-    direct_playable remux_direct_playable
+    direct_playable remux_direct_playable intro
   ].freeze
 
   attr_reader(*ATTRIBUTES)

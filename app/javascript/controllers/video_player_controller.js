@@ -2,6 +2,7 @@ import { Controller } from "@hotwired/stimulus"
 import { WebVttParser } from "player/web_vtt_parser"
 import { PlaybackCoordinator } from "player/playback_coordinator"
 import { nextEpisodePromptStart } from "player/next_episode_prompt"
+import { introSkipRange, introSkipVisible } from "player/intro_skip"
 
 const MIN_VALID_DURATION_SECONDS = 60
 const SUBTITLE_STARTUP_WINDOW_SECONDS = 5
@@ -103,6 +104,9 @@ const INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [contenteditab
 // Arrow-key seek step. Large enough to be a useful jump, small enough
 // that a couple of presses do not overshoot a scene.
 const KEYBOARD_SEEK_STEP_SECONDS = 15
+// Land just past the intro's last frame; seeking to the exact boundary can
+// show a fraction of a second of it and reads as a failed skip.
+const INTRO_SKIP_LEAD_SECONDS = 0.25
 const SAFARI_AUTOPLAY_GUIDANCE_KEY = "streamvault:safari-autoplay-guidance-seen"
 // Remembers the quality menu across page loads; episode changes keep the rung.
 const QUALITY_STORAGE_KEY = "streamvault:quality"
@@ -118,6 +122,7 @@ export default class extends Controller {
       "sourceFilename", "backButton", "audioControls", "audioMenu", "audioOptions", "audioButtonLabel",
       "subtitleControls", "subtitleMenu", "subtitleOptions", "subtitleButtonLabel", "subtitleOverlay",
       "nextEpisodePrompt", "nextEpisodeButton", "nextEpisodeStatus", "nextEpisodeLabel",
+      "introPrompt",
       "titleLabel", "positionLabel", "speedControls", "speedMenu", "speedButtonLabel",
       "pipButton", "pipNotice", "quality"
     ]
@@ -185,6 +190,9 @@ export default class extends Controller {
     this.subtitlePrefetchResults = new Map()
     this.subtitlePlaybackHoldToken = null
     this.tracksData = null
+    this.introRange = null
+    this.introRangeResolved = false
+    this.introDismissed = false
     this.mediaTracksLoaded = false
     this.directPlayActive = false
     this.primedDirectPlayUrl = null
@@ -2300,6 +2308,55 @@ export default class extends Controller {
     }
   }
 
+  // ── Skip intro ────────────────────────────────────────────────────
+
+  refreshIntroRange() {
+    this.introDismissed = false
+    this.introRange = null
+    this.introRangeResolved = false
+    this.updateIntroPrompt()
+  }
+
+  // Resolved lazily: the tracks response can arrive before the element knows
+  // its duration, and a range computed from an unknown duration is discarded.
+  introRangeForPlayback() {
+    if (this.introRange) return this.introRange
+    if (this.introRangeResolved) return null
+
+    const duration = this.effectiveDuration()
+    if (!(duration > 0)) return null
+
+    this.introRange = this.typeValue === "show" ?
+      introSkipRange({ intro: this.tracksData?.intro, chapters: this.tracksData?.chapters, duration }) : null
+    this.introRangeResolved = true
+    return this.introRange
+  }
+
+  updateIntroPrompt() {
+    if (!this.hasIntroPromptTarget) return
+
+    const visible = this.typeValue === "show" &&
+      this.playbackStarted && !this.playbackDisconnected && !this.navigatingAway &&
+      !this.isSeeking && !this.videoTarget.seeking &&
+      introSkipVisible({
+        range: this.introRangeForPlayback(),
+        position: this.currentPlaybackPosition(),
+        dismissed: this.introDismissed
+      })
+    this.introPromptTarget.classList.toggle("hidden", !visible)
+  }
+
+  skipIntro() {
+    const range = this.introRangeForPlayback()
+    if (!range || this.introDismissed || this.playbackDisconnected || this.navigatingAway) return
+
+    this.introDismissed = true
+    this.updateIntroPrompt()
+    // seekToSeconds() floors, so a fractional intro end would land back
+    // inside the intro if the lead were added without rounding up.
+    this.seekToSeconds(Math.ceil(range.end + INTRO_SKIP_LEAD_SECONDS))
+  }
+
   onVideoError(e) {
     const video = this.videoTarget
     const err = video.error
@@ -2507,6 +2564,7 @@ export default class extends Controller {
         this.knownDuration = sourceDuration
         this.updateDurationDisplay()
       }
+      this.refreshIntroRange()
       this.updateNextEpisodePrompt()
       this.mediaTracksLoaded = true
       this.audioTracks = Array.isArray(data.audio) ? data.audio : []
@@ -3457,6 +3515,7 @@ export default class extends Controller {
     // A moving playhead, not accumulated buffer depth, confirms playback.
     this.observePlaybackProgress()
     this.updateNextEpisodePrompt()
+    this.updateIntroPrompt()
   }
 
   // Update the grey buffer bar to show from the playhead to the end of

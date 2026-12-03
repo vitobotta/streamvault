@@ -107,6 +107,16 @@
 
   <%# Custom controls bar %>
   <% if @type == "show" %>
+    <div data-video-player-target="introPrompt"
+         class="hidden absolute z-10 max-w-xs text-right"
+         style="bottom: calc(env(safe-area-inset-bottom, 0px) + 17rem); right: calc(env(safe-area-inset-right, 0px) + 1rem);">
+      <button type="button"
+              data-action="click->video-player#skipIntro"
+              class="min-h-11 rounded-lg border border-white/20 bg-black/80 px-4 py-3 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-iris-600 focus:outline-none focus:ring-2 focus:ring-iris-300 focus:ring-offset-2 focus:ring-offset-black">
+        Skip intro
+      </button>
+    </div>
+
     <div data-video-player-target="nextEpisodePrompt"
          class="hidden absolute z-10 max-w-xs text-right"
          style="bottom: calc(env(safe-area-inset-bottom, 0px) + 9rem); right: calc(env(safe-area-inset-right, 0px) + 1rem);">

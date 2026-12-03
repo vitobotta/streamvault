@@ -106,8 +106,12 @@ RSpec.describe "Next episode playback", type: :request do
     expect(response.body).to include("Skip to the next episode")
     expect(response.body).to include('data-video-player-next-episode-prompt-seconds-value="90"')
     expect(response.body).to include('data-action="click->video-player#skipToNextEpisode"')
+    expect(response.body).to include('data-video-player-target="introPrompt"')
+    expect(response.body).to include("Skip intro")
+    expect(response.body).to include('data-action="click->video-player#skipIntro"')
     get streaming_path("play", playback: signed_playback_for(user))
     expect(response.body).not_to include('data-video-player-target="nextEpisodePrompt"')
+    expect(response.body).not_to include('data-video-player-target="introPrompt"')
   end
 
   it "supports configurable timing, disabling the fallback, and invalid-value defaults" do

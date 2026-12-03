@@ -107,7 +107,65 @@ RSpec.describe "Transcode source chapter metadata", type: :request do
     get transcode_tracks_path, params: { source: "tampered" }
 
     expect(response).to have_http_status(:bad_request)
-    expect(response.parsed_body).to eq("audio" => [], "subtitles" => [], "chapters" => [])
+    expect(response.parsed_body).to eq("audio" => [], "subtitles" => [], "chapters" => [], "intro" => nil)
     expect(Media::Transcoder).not_to have_received(:capture_command)
+  end
+
+  describe "intro segment" do
+    let(:episode_params) { { imdb_id: "tt5875444", type: "show", season: "1", episode: "2" } }
+    let(:segment) do
+      { start_seconds: 514.0, end_seconds: 557.5, source: "introdb", confidence: 1.0, submission_count: 3 }
+    end
+
+    it "adds the segment for the episode being played" do
+      lookup = instance_double(Media::IntroSegments, call: segment)
+      expect(Media::IntroSegments).to receive(:new)
+        .with(imdb_id: "tt5875444", type: "show", season: "1", episode: "2")
+        .and_return(lookup)
+
+      get transcode_tracks_path, params: { source: source }.merge(episode_params)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["intro"]).to eq(
+        "start_seconds" => 514.0, "end_seconds" => 557.5, "source" => "introdb",
+        "confidence" => 1.0, "submission_count" => 3
+      )
+    end
+
+    it "leaves the rest of the payload intact when no segment is available" do
+      allow(Media::IntroSegments).to receive(:new)
+        .and_return(instance_double(Media::IntroSegments, call: nil))
+
+      get transcode_tracks_path, params: { source: source }.merge(episode_params)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("intro" => nil, "duration" => 1800.5)
+      expect(response.parsed_body["chapters"].size).to eq(1)
+      expect(response.parsed_body["direct_playable"]).to be(true)
+    end
+
+    it "does not look up an intro for a movie" do
+      allow(Media::IntroSegments).to receive(:new)
+        .and_return(instance_double(Media::IntroSegments, call: nil))
+
+      get transcode_tracks_path, params: { source: source, imdb_id: "tt5875444", type: "movie" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("intro" => nil)
+      expect(Media::IntroSegments).to have_received(:new)
+        .with(imdb_id: "tt5875444", type: "movie", season: nil, episode: nil)
+    end
+
+    it "still answers 200 with the rest of the payload when INTRODB_API_URL is unparseable" do
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with("INTRODB_API_URL").and_return("not a url")
+
+      get transcode_tracks_path, params: { source: source }.merge(episode_params)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("intro" => nil, "duration" => 1800.5)
+      expect(response.parsed_body["chapters"].size).to eq(1)
+      expect(response.parsed_body["subtitles"].first).to include("index" => 2)
+    end
   end
 end

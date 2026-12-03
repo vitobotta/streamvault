@@ -23,6 +23,7 @@ Generate each encryption value separately. If you rotate the Active Record Encry
 | `APP_DOMAIN` | Domain the app is served from. Recommended for public deployments, required for correct host authorisation behind a proxy | empty |
 | `ENABLE_SIGNUPS` | Set to `true` to allow self-registration | `false` |
 | `NEXT_EPISODE_PROMPT_SECONDS` | Near-end fallback window for the next-episode button, 0 to 600 seconds, capped to the final 10% of an episode. `0` disables the estimate but keeps credits chapter markers | `90` |
+| `INTRODB_API_URL` | Base URL for the IntroDB lookup, for a proxy or mirror. The skip-intro button is always on and reads need no API key | `https://api.introdb.app` |
 | `POSTGRES_USER` | Database user | `streamvault` |
 | `POSTGRES_DB` | Database name | `streamvault` |
 | `PORT` | Host port to expose the app on. The container always listens on 80 | `3000` |

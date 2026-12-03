@@ -18,7 +18,8 @@ class MediaProfileService
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     media_info_thread = Thread.new { Media::Probe.profile(@input_url, headers: @headers) }
     external_subtitles_thread = Thread.new { ExternalSubtitleService.search(**@subtitle_search) }
-    media_info, external_subtitles = [ media_info_thread, external_subtitles_thread ].map(&:value)
+    intro_thread = Thread.new { intro_segment }
+    media_info, external_subtitles, intro = [ media_info_thread, external_subtitles_thread, intro_thread ].map(&:value)
     elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at
     @logger.info("[MediaProfileService] parallel metadata ready in #{elapsed.round(2)}s")
 
@@ -36,7 +37,8 @@ class MediaProfileService
         video_height: video_stream[:height],
         video_pix_fmt: video_stream[:pix_fmt],
         direct_playable: direct_playable?(tracks, video_stream),
-        remux_direct_playable: remux_direct_playable?(video_stream)
+        remux_direct_playable: remux_direct_playable?(video_stream),
+        intro: intro
       )
     )
   rescue StandardError => e
@@ -45,6 +47,17 @@ class MediaProfileService
   end
 
   private
+
+  # Runs in the same parallel batch as the probe and the subtitle search, so a
+  # slow IntroDB overlaps work the request already pays for.
+  def intro_segment
+    Media::IntroSegments.new(
+      imdb_id: @subtitle_search[:imdb_id],
+      type: @subtitle_search[:type],
+      season: @subtitle_search[:season],
+      episode: @subtitle_search[:episode]
+    ).call
+  end
 
   def direct_playable?(tracks, video_stream)
     return false unless MP4_EXTENSIONS.any? { |extension| @filename.end_with?(extension) }
