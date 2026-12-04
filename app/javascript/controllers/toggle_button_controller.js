@@ -45,12 +45,13 @@ export default class extends Controller {
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Could not update collection")
 
+      // Render this button from the response itself: the preview panel can
+      // close while the request is in flight, which disconnects this
+      // controller and its container listener, and the detached node is
+      // reused when the panel reopens. The event only updates the siblings.
       const detail = { library: Boolean(data.library), wishlist: Boolean(data.wishlist) }
-      if (this.container) {
-        this.container.dispatchEvent(new CustomEvent("collection-state:changed", { detail, bubbles: false }))
-      } else {
-        this.render(detail[this.stateValue])
-      }
+      this.render(detail[this.stateValue])
+      this.container?.dispatchEvent(new CustomEvent("collection-state:changed", { detail, bubbles: false }))
     } catch (error) {
       this.element.title = error.message
       this.element.classList.add("text-sv-danger")

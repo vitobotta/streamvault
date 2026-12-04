@@ -17,3 +17,10 @@ production:
   # and deletes tmp/hls directories that only exist in the web container, so
   # it runs from the web process instead. See
   # config/initializers/hls_session_cleanup.rb.
+
+  # Rows the previous release writes during this release's deploy, or during a
+  # code-only rollback, carry list_state but not the library/wishlist flags.
+  # Remove with the list_state column.
+  repair_legacy_collection_writes:
+    class: LegacyCollectionWritesRepairJob
+    schedule: every 10 minutes

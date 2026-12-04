@@ -216,6 +216,16 @@ function bindGlobalListeners() {
   window.addEventListener("scroll", onScroll, { capture: true, passive: true })
   window.addEventListener("resize", () => { if (mode === "float") hide() })
   window.addEventListener("pagehide", () => hide())
+  // A page restored from the back/forward cache keeps this module, cache
+  // included, but a cached fragment's toggles were disconnected while it sat
+  // detached, so they never ran their own pageshow refresh. The title may have
+  // changed lists on the page the user came back from: drop the fragments and
+  // fetch fresh state on the next hover.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return
+    hide()
+    cache.clear()
+  })
 }
 
 export default class extends Controller {

@@ -38,6 +38,21 @@ class CollectionEntry < ApplicationRecord
     }
   end
 
+  # Rows the previous release wrote after the flags existed: the migration's
+  # release phase runs while the old container still serves, and a code-only
+  # rollback keeps writing for as long as it lasts. That code sets only
+  # list_state, so its rows break the invariant every row written here keeps
+  # (in_library mirrors list_state == library, and a wishlist list_state means
+  # in_wishlist). Old writes were exclusive, so such a row is reset to exactly
+  # its list_state. Run on a schedule by LegacyCollectionWritesRepairJob until
+  # list_state is dropped. Returns the number of rows repaired.
+  def self.repair_legacy_writes!
+    library = where(list_state: :library, in_library: false)
+    wishlist = where(list_state: :wishlist, in_library: true).or(where(list_state: :wishlist, in_wishlist: false))
+    library.update_all(in_library: true, in_wishlist: false, updated_at: Time.current) +
+      wishlist.update_all(in_library: false, in_wishlist: true, updated_at: Time.current)
+  end
+
   def library? = in_library?
   def wishlist? = in_wishlist?
 
