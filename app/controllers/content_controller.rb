@@ -61,13 +61,35 @@ class ContentController < ApplicationController
     end
   end
 
+  # Details card shown when hovering a poster (or tapping its info button on
+  # touch). Metadata and collection state only: streams and episodes stay on
+  # the full page, so this costs the two cached catalogue lookups and nothing
+  # else.
+  def preview
+    @imdb_id = params[:imdb_id]
+    @type = params[:type]
+
+    return if reject_invalid_imdb_id!(@imdb_id) || reject_invalid_content_type!(@type)
+    # A fragment fetched by script: answer the status, never a redirect page.
+    return head :forbidden unless parental_content_policy.allowed?(@imdb_id)
+
+    meta_result = Catalog::CinemetaClient.new.metadata(@imdb_id, @type)
+    @metadata = meta_result.success? ? meta_result.data : nil
+
+    entry = current_user.collection_entries.find_by(imdb_id: @imdb_id)
+    @in_library = entry&.library? || false
+    @in_wishlist = entry&.wishlist? || false
+
+    render layout: false, status: @metadata ? :ok : :bad_gateway
+  end
+
   def status
     imdb_id = params[:imdb_id]
     type = params[:type]
     return if reject_invalid_imdb_id!(imdb_id) || reject_invalid_content_type!(type)
 
     entry = current_user.collection_entries.find_by(imdb_id: imdb_id)
-    render json: { state: entry&.list_state || "none" }
+    render json: CollectionEntry.membership(entry)
   end
 
   def episode_streams

@@ -2,7 +2,8 @@ FactoryBot.define do
   factory :collection_entry do
     user
     content_type { :movie }
-    list_state { :library }
+    in_library { true }
+    in_wishlist { false }
     sequence(:imdb_id) { |number| "tt#{number.to_s.rjust(7, '0')}" }
     title { Faker::Movie.title }
     poster_url { "https://example.com/poster.jpg" }
@@ -17,11 +18,18 @@ FactoryBot.define do
     end
 
     trait :wishlist do
-      list_state { :wishlist }
+      in_library { false }
+      in_wishlist { true }
     end
 
     trait :library do
-      list_state { :library }
+      in_library { true }
+      in_wishlist { false }
+    end
+
+    trait :both_lists do
+      in_library { true }
+      in_wishlist { true }
     end
   end
 end

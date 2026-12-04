@@ -58,6 +58,7 @@
                  item: item,
                  priority: index < 4 && @continue_watching.empty?,
                  link_path: content_path(type: item[:type], imdb_id: item[:imdb_id]),
+                 preview_path: content_preview_path(type: item[:type], imdb_id: item[:imdb_id]),
                  subtitle: [item[:year], item[:type] == "show" ? "Series" : "Film"].compact.join(" · ") %>
     <% end %>
   <% end %>
@@ -69,6 +70,7 @@
       <%= render "shared/poster_card",
                  item: { imdb_id: entry.imdb_id, title: entry.title, poster_url: entry.poster_url, year: entry.year, type: entry.content_type },
                  link_path: content_path(type: entry.content_type, imdb_id: entry.imdb_id),
+                 preview_path: content_preview_path(type: entry.content_type, imdb_id: entry.imdb_id),
                  subtitle: [entry.year, entry.content_type == "show" ? "Series" : "Film"].compact.join(" · ") %>
     <% end %>
   <% end %>
@@ -80,6 +82,7 @@
       <%= render "shared/poster_card",
                  item: { imdb_id: entry.imdb_id, title: entry.title, poster_url: entry.poster_url, year: entry.year, type: entry.content_type },
                  link_path: content_path(type: entry.content_type, imdb_id: entry.imdb_id),
+                 preview_path: content_preview_path(type: entry.content_type, imdb_id: entry.imdb_id),
                  subtitle: [entry.year, entry.content_type == "show" ? "Series" : "Film"].compact.join(" · ") %>
     <% end %>
   <% end %>
@@ -88,7 +91,7 @@
 <% if @popular.success? && @popular.data.any? %>
   <%= render layout: "shared/rail", locals: { title: "Popular movies", count: "#{@popular.data.size} titles" } do %>
     <% @popular.data.each do |item| %>
-      <%= render "shared/poster_card", item: item, link_path: content_path(type: "movie", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
+      <%= render "shared/poster_card", item: item, link_path: content_path(type: "movie", imdb_id: item[:imdb_id]), preview_path: content_preview_path(type: "movie", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
     <% end %>
   <% end %>
 <% end %>
@@ -96,7 +99,7 @@
 <% if @trending.success? && @trending.data.any? %>
   <%= render layout: "shared/rail", locals: { title: "Trending this year", count: "#{@trending.data.size} titles" } do %>
     <% @trending.data.each do |item| %>
-      <%= render "shared/poster_card", item: item, link_path: content_path(type: "movie", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
+      <%= render "shared/poster_card", item: item, link_path: content_path(type: "movie", imdb_id: item[:imdb_id]), preview_path: content_preview_path(type: "movie", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
     <% end %>
   <% end %>
 <% end %>
@@ -104,7 +107,7 @@
 <% if @popular_shows.success? && @popular_shows.data.any? %>
   <%= render layout: "shared/rail", locals: { title: "Popular series", count: "#{@popular_shows.data.size} titles" } do %>
     <% @popular_shows.data.each do |item| %>
-      <%= render "shared/poster_card", item: item, link_path: content_path(type: "show", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
+      <%= render "shared/poster_card", item: item, link_path: content_path(type: "show", imdb_id: item[:imdb_id]), preview_path: content_preview_path(type: "show", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
     <% end %>
   <% end %>
 <% end %>
@@ -112,7 +115,7 @@
 <% if @trending_shows.success? && @trending_shows.data.any? %>
   <%= render layout: "shared/rail", locals: { title: "Series to start", count: "#{@trending_shows.data.size} titles" } do %>
     <% @trending_shows.data.each do |item| %>
-      <%= render "shared/poster_card", item: item, link_path: content_path(type: "show", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
+      <%= render "shared/poster_card", item: item, link_path: content_path(type: "show", imdb_id: item[:imdb_id]), preview_path: content_preview_path(type: "show", imdb_id: item[:imdb_id]), subtitle: item[:year] %>
     <% end %>
   <% end %>
 <% end %>

@@ -70,6 +70,41 @@ RSpec.describe "Home", type: :request do
     end
   end
 
+  describe "details preview on cards" do
+    before { sign_in user }
+
+    def card_for(doc, title)
+      doc.css("article.poster-card").find { |card| card.at_css(".poster-card__title")&.text == title }
+    end
+
+    it "wires browse cards to the preview but leaves Continue watching alone" do
+      create(:playback_progress, :movie, user: user, imdb_id: "tt1375666",
+        title: "Inception", progress_seconds: 3_600, duration_seconds: 7_200, watched_at: 1.minute.ago)
+      create(:collection_entry, :show, :library, user: user, imdb_id: "tt0903747", title: "Breaking Bad")
+      create(:collection_entry, :movie, :wishlist, user: user, imdb_id: "tt0816692", title: "Interstellar")
+
+      get root_path
+
+      doc = Nokogiri::HTML(response.body)
+      resume_card = card_for(doc, "Inception")
+      expect(resume_card["data-controller"]).to be_nil
+      expect(resume_card.at_css(".card-action--info")).to be_nil
+
+      library_card = card_for(doc, "Breaking Bad")
+      expect(library_card["data-controller"]).to eq("content-preview")
+      expect(library_card["data-content-preview-url-value"]).to eq(content_preview_path(type: "show", imdb_id: "tt0903747"))
+      expect(library_card["data-action"]).to include("pointerenter->content-preview#enter", "pointerleave->content-preview#leave")
+      info = library_card.at_css("button.card-action--info")
+      expect(info["data-action"]).to eq("content-preview#open")
+      expect(info["aria-label"]).to eq("Show details for Breaking Bad")
+      # The info button must not sit inside the card's link (nested interactive content).
+      expect(info.ancestors("a")).to be_empty
+
+      wishlist_card = card_for(doc, "Interstellar")
+      expect(wishlist_card["data-content-preview-url-value"]).to eq(content_preview_path(type: "movie", imdb_id: "tt0816692"))
+    end
+  end
+
   describe "GET /" do
     context "when not authenticated" do
       it "redirects to login" do

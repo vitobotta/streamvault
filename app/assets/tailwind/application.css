@@ -693,6 +693,208 @@
   background-color: var(--color-iris-500);
 }
 
+/* ------------------------------------------------------ content preview - */
+/* One shared panel appended to <body> by content_preview_controller: a     */
+/* floating card beside the hovered poster, or a bottom sheet on touch.     */
+
+.content-preview {
+  position: fixed;
+  z-index: 60;
+  width: min(23rem, calc(100vw - 1.5rem));
+  max-height: calc(100vh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid oklch(1 0 0 / 0.11);
+  border-radius: var(--radius-card);
+  background-color: oklch(0.205 0.010 264 / 0.97);
+  box-shadow: 0 24px 60px -12px oklch(0 0 0 / 0.7), 0 2px 8px oklch(0 0 0 / 0.35);
+  backdrop-filter: blur(14px);
+  animation: content-preview-in 160ms ease-out;
+}
+
+.content-preview[hidden],
+.content-preview-backdrop[hidden] { display: none; }
+
+.content-preview--sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  max-height: 85vh;
+  border-radius: 1.125rem 1.125rem 0 0;
+  border-bottom: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation-name: content-preview-sheet-in;
+  animation-duration: 220ms;
+}
+
+.content-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background-color: oklch(0.08 0.01 264 / 0.6);
+}
+
+html.content-preview-open { overflow: hidden; }
+
+@keyframes content-preview-in {
+  from { opacity: 0; transform: translateY(0.25rem) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes content-preview-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content-preview { animation: none; }
+}
+
+.content-preview__body {
+  position: relative;
+  padding: 1rem;
+}
+
+.content-preview__body--status { padding-right: 3rem; }
+
+.content-preview__close {
+  position: absolute;
+  top: 0.625rem;
+  right: 0.625rem;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  color: var(--color-ink-300);
+  font-size: 1.125rem;
+  line-height: 1;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.content-preview__close:hover { background-color: oklch(1 0 0 / 0.08); color: var(--color-ink-50); }
+.content-preview__close svg { width: 0.875rem; height: 0.875rem; }
+
+/* The hover panel closes when the pointer leaves, so the button only earns */
+/* its space in the sheet (and for keyboard users who reach it).            */
+@media (hover: hover) and (min-width: 640px) {
+  .content-preview--float .content-preview__close:not(:focus-visible) { opacity: 0; }
+}
+
+.content-preview__head {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.875rem;
+  padding-right: 1.75rem;
+}
+
+.content-preview__poster {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.5rem;
+  background-color: var(--color-ink-850);
+}
+
+.content-preview__poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.content-preview__poster .poster-card__initial { font-size: 2rem; }
+
+.content-preview__title {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-ink-50);
+  overflow-wrap: anywhere;
+}
+
+.content-preview__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--color-ink-300);
+}
+
+.content-preview__meta .meta-dot { gap: 0.625rem; }
+
+.content-preview__genre {
+  margin-top: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--color-ink-300);
+}
+
+.content-preview__plot {
+  margin-top: 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--color-ink-200);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+
+.content-preview__cast {
+  margin-top: 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--color-ink-400);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* The sheet has the room, and touch users cannot hover for a longer look. */
+.content-preview--sheet .content-preview__plot { -webkit-line-clamp: 12; }
+.content-preview--sheet .content-preview__cast { -webkit-line-clamp: 4; }
+
+.content-preview__status {
+  font-size: 0.8125rem;
+  color: var(--color-ink-300);
+}
+
+.content-preview__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid oklch(1 0 0 / 0.07);
+}
+
+.content-preview__actions .collection-btn {
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+}
+
+.content-preview__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-iris-300);
+  transition: color 140ms ease;
+}
+
+.content-preview__more:hover { color: var(--color-ink-50); }
+.content-preview__more svg { width: 0.875rem; height: 0.875rem; }
+
 /* ----------------------------------------------------------------- rail - */
 
 .rail {

@@ -9,8 +9,11 @@ export default class extends Controller {
     statusUrl: String
   }
 
+  // Library and wishlist are independent lists: each button sends and renders
+  // only its own flag. The shared container still serialises requests, so two
+  // quick clicks cannot race each other into creating the entry twice.
   connect() {
-    this.onStateChanged = (event) => this.render(event.detail.state === this.stateValue)
+    this.onStateChanged = (event) => this.render(Boolean(event.detail[this.stateValue]))
     this.onPageShow = (event) => { if (event.persisted) void this.refresh() }
     this.container = this.element.closest("[data-collection-actions]") || this.element.closest(".flex.gap-3.mt-6")
     this.container?.addEventListener("collection-state:changed", this.onStateChanged)
@@ -27,7 +30,6 @@ export default class extends Controller {
     event.stopPropagation()
     if (this.container?.dataset.collectionPending === "true") return
 
-    const state = this.activeValue ? "none" : this.stateValue
     this.setPending(true)
 
     try {
@@ -38,14 +40,17 @@ export default class extends Controller {
           "Content-Type": "application/x-www-form-urlencoded",
           "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content
         },
-        body: this.body(state)
+        body: this.body(!this.activeValue)
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || "Could not update collection")
 
-      this.container?.dispatchEvent(new CustomEvent("collection-state:changed", {
-        detail: { state: data.state }, bubbles: false
-      }))
+      const detail = { library: Boolean(data.library), wishlist: Boolean(data.wishlist) }
+      if (this.container) {
+        this.container.dispatchEvent(new CustomEvent("collection-state:changed", { detail, bubbles: false }))
+      } else {
+        this.render(detail[this.stateValue])
+      }
     } catch (error) {
       this.element.title = error.message
       this.element.classList.add("text-sv-danger")
@@ -62,13 +67,14 @@ export default class extends Controller {
       const response = await fetch(this.statusUrlValue, { headers: { "Accept": "application/json" } })
       if (!response.ok) return
       const data = await response.json()
-      this.render(data.state === this.stateValue)
+      this.render(Boolean(data[this.stateValue]))
     } catch {}
   }
 
-  body(state) {
+  body(active) {
     const params = new URLSearchParams(this.paramsValue)
-    params.set("state", state)
+    params.set("list", this.stateValue)
+    params.set("active", String(active))
     return params
   }
 

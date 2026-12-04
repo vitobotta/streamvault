@@ -204,6 +204,30 @@ RSpec.describe "Age restrictions", type: :request do
       expect(response.body).to include("Family Adventure")
     end
 
+    it "never returns the hover preview for a title above the age cap" do
+      sign_in restricted_user
+      stub_ratings("tt0994312" => "R")
+
+      get content_preview_path(type: "movie", imdb_id: "tt0994312")
+
+      expect(response).to have_http_status(:forbidden)
+      expect(response.body).to be_empty
+      expect(WebMock).not_to have_requested(:get, %r{v3-cinemeta\.strem\.io/meta/})
+    end
+
+    it "returns the hover preview for a title within the age cap" do
+      sign_in restricted_user
+      stub_ratings("tt1375666" => "PG-13")
+      stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
+        .to_return(status: 200, body: { "meta" => { "id" => "tt1375666", "name" => "Family Adventure", "year" => "2010" } }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      get content_preview_path(type: "movie", imdb_id: "tt1375666")
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Family Adventure")
+    end
+
     it "never returns episode streams for a show above the age cap" do
       sign_in restricted_user
       stub_ratings("tt0903747" => "TV-MA")

@@ -26,7 +26,8 @@ module IconHelper
     user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
     logout: '<path d="M15 5.5H7.5A1.5 1.5 0 0 0 6 7v10a1.5 1.5 0 0 0 1.5 1.5H15"/><path d="M18 12H10"/><path d="m15.5 8.5 3.5 3.5-3.5 3.5"/>',
     filter: '<path d="M5 7h14M8 12h8M10.5 17h3"/>',
-    download: '<path d="M12 4.5v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/>'
+    download: '<path d="M12 4.5v11"/><path d="m7.5 11.5 4.5 4.5 4.5-4.5"/><path d="M5 19.5h14"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/>'
   }.freeze
 
   def icon(name, css: nil)
