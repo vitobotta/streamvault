@@ -6,7 +6,7 @@ Everything needed to run StreamVault locally, change it, and ship a release.
 
 | Tool | Version | Notes |
 |---|---|---|
-| Ruby | 4.0.9 | Pinned in `.ruby-version`. `mise` is the simplest way to get it |
+| Ruby | 4.0.10 | Pinned in `.ruby-version`. `mise` is the simplest way to get it |
 | FFmpeg | Recent build with libx264 and AAC | Required only for transcoding, remuxing, subtitle extraction and HLS |
 | Node | 20 or newer | Only for the player regression suite. No npm install is needed |
 | Docker | Any recent version | Only for the production-style Compose stack |
