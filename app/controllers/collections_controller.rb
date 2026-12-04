@@ -1,25 +1,26 @@
 # frozen_string_literal: true
 
+# Library and wishlist membership. Two request shapes:
+#
+# * `list` + `active` sets one list and leaves the other untouched, so a title
+#   can be on both. This is what the toggles send.
+# * `state` (library / wishlist / none) is the older exclusive form: it puts
+#   the title on exactly that list, or removes it from both. The wishlist
+#   card's "Move to library" uses it, and so does a tab still running the
+#   previous JavaScript.
 class CollectionsController < ApplicationController
   WRITE_ATTEMPTS = 2
 
   before_action :authenticate_user!
 
   def update
-    state = params[:state].to_s
-    unless CollectionEntry.list_states.key?(state) || state == "none"
+    flags = requested_flags
+    unless flags
       render json: { error: "Invalid collection state" }, status: :unprocessable_entity
       return
     end
 
-    if state == "none"
-      current_user.collection_entries.where(imdb_id: entry_params[:imdb_id]).delete_all
-      respond_with_state("none")
-      return
-    end
-
-    entry = persist_entry!(state)
-    respond_with_state(entry.list_state)
+    respond_with_entry(persist_flags!(flags))
   rescue ActiveRecord::RecordInvalid => e
     respond_to do |format|
       format.html { redirect_back fallback_location: root_path, alert: e.record.errors.full_messages.join(", ") }
@@ -34,17 +35,48 @@ class CollectionsController < ApplicationController
 
   private
 
-  def persist_entry!(state)
+  # { in_library: bool }, { in_wishlist: bool }, both, or nil when invalid.
+  def requested_flags
+    if params.key?(:list)
+      list = params[:list].to_s
+      active = ActiveModel::Type::Boolean.new.cast(params[:active].presence)
+      return nil unless CollectionEntry::LISTS.include?(list) && !active.nil?
+
+      { "in_#{list}": active }
+    else
+      state = params[:state].to_s
+      return nil unless CollectionEntry::LISTS.include?(state) || state == "none"
+
+      { in_library: state == "library", in_wishlist: state == "wishlist" }
+    end
+  end
+
+  # Returns the saved entry, or nil once the title is on no list.
+  def persist_flags!(flags)
     attempts = 0
-    attributes = entry_params.except(:imdb_id).merge(list_state: state)
+    imdb_id = entry_params[:imdb_id]
+    details = entry_params.except(:imdb_id)
+    adding = flags.values.any?
     scope = current_user.collection_entries
 
     begin
-      entry = scope.find_by(imdb_id: entry_params[:imdb_id])
-      entry ||= scope.create_or_find_by!(imdb_id: entry_params[:imdb_id]) do |candidate|
-        candidate.assign_attributes(attributes)
+      entry = scope.find_by(imdb_id: imdb_id)
+      return nil if entry.nil? && !adding
+
+      entry ||= scope.create_or_find_by!(imdb_id: imdb_id) do |candidate|
+        candidate.assign_attributes(details.merge(flags))
       end
-      entry.with_lock { entry.update!(attributes) }
+
+      entry.with_lock do
+        entry.assign_attributes(flags)
+        entry.assign_attributes(details) if adding
+        if entry.in_library? || entry.in_wishlist?
+          entry.save!
+        else
+          entry.destroy!
+          entry = nil
+        end
+      end
       entry
     rescue ActiveRecord::RecordNotFound, ActiveRecord::RecordNotUnique, ActiveRecord::StaleObjectError
       attempts += 1
@@ -54,10 +86,10 @@ class CollectionsController < ApplicationController
     end
   end
 
-  def respond_with_state(state)
+  def respond_with_entry(entry)
     respond_to do |format|
       format.html { redirect_back fallback_location: root_path, notice: "Collection updated." }
-      format.json { render json: { ok: true, state: state } }
+      format.json { render json: { ok: true }.merge(CollectionEntry.membership(entry)) }
     end
   end
 

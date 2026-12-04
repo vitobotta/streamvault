@@ -35,6 +35,7 @@
       <%= render "shared/poster_card",
                  item: result,
                  link_path: content_path(type: result[:type], imdb_id: result[:imdb_id]),
+                 preview_path: content_preview_path(type: result[:type], imdb_id: result[:imdb_id]),
                  subtitle: [result[:year], result[:type] == "show" ? "Series" : "Film"].compact.join(" · ") %>
     <% end %>
   </div>

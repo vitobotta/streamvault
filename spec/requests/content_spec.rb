@@ -220,6 +220,128 @@ RSpec.describe "Content", type: :request do
     end
   end
 
+  describe "GET /content/:type/:imdb_id/preview" do
+    def stub_movie_metadata
+      stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
+        .to_return(
+          status: 200,
+          body: {
+            "meta" => {
+              "id" => "tt1375666",
+              "name" => "Inception",
+              "year" => "2010",
+              "poster" => "https://images.metahub.space/poster/medium/tt1375666/img",
+              "description" => "A thief who steals corporate secrets through dream-sharing technology.",
+              "genres" => %w[Action Sci-Fi],
+              "cast" => [ "Leonardo DiCaprio", "Joseph Gordon-Levitt" ],
+              "runtime" => "148 min",
+              "imdbRating" => "8.8"
+            }
+          }.to_json,
+          headers: { "Content-Type" => "application/json" }
+        )
+    end
+
+    it "redirects to login when not authenticated" do
+      get content_preview_path(type: "movie", imdb_id: "tt1375666")
+      expect(response).to redirect_to(new_user_session_path)
+    end
+
+    context "when authenticated" do
+      before { sign_in user }
+
+      it "renders the film details without the layout or any stream lookup" do
+        stub_movie_metadata
+
+        get content_preview_path(type: "movie", imdb_id: "tt1375666")
+
+        expect(response).to have_http_status(:ok)
+        body = response.body
+        text = Nokogiri::HTML(body).text.squish
+        expect(body).not_to include("<html")
+        expect(body).to include("data-content-preview-body")
+        expect(body).to include("poster/medium/tt1375666")
+        expect(text).to include("Inception", "Film", "2010", "148 min", "Action, Sci-Fi", "IMDb 8.8")
+        expect(text).to include("A thief who steals corporate secrets")
+        expect(text).to include("Cast Leonardo DiCaprio, Joseph Gordon-Levitt")
+        expect(body).to include(%(href="#{content_path(type: "movie", imdb_id: "tt1375666")}"))
+        expect(text).to include("More details")
+        # Streams stay on the full page: WebMock would raise on any provider call.
+        expect(WebMock).not_to have_requested(:get, /torrentio|comet|aiostreams/)
+        expect(body).not_to include("Play", "sources")
+      end
+
+      it "renders series details with the season count and no episode list" do
+        stub_show_metadata
+
+        get content_preview_path(type: "show", imdb_id: "tt0903747")
+
+        expect(response).to have_http_status(:ok)
+        text = Nokogiri::HTML(response.body).text.squish
+        expect(text).to include("Breaking Bad", "Series", "1 season")
+        expect(text).not_to include("Pilot")
+        expect(response.body).not_to include("S01E01", "data-episode-picker-target")
+      end
+
+      it "shows the current collection state on the library and wishlist toggles" do
+        create(:collection_entry, :library, user: user, imdb_id: "tt1375666")
+        stub_movie_metadata
+
+        get content_preview_path(type: "movie", imdb_id: "tt1375666")
+
+        doc = Nokogiri::HTML(response.body)
+        actions = doc.at_css("[data-collection-actions]")
+        library = actions.at_css("[data-toggle-button-state-value='library']")
+        wishlist = actions.at_css("[data-toggle-button-state-value='wishlist']")
+        expect(library["data-toggle-button-active-value"]).to eq("true")
+        expect(library["aria-pressed"]).to eq("true")
+        expect(library.text.squish).to eq("In library")
+        expect(wishlist["data-toggle-button-active-value"]).to eq("false")
+        expect(library["data-toggle-button-url-value"]).to eq(collection_path)
+        expect(Rack::Utils.parse_nested_query(library["data-toggle-button-params-value"])["collection_entry"])
+          .to include("imdb_id" => "tt1375666", "content_type" => "movie", "title" => "Inception", "year" => "2010")
+      end
+
+      it "shows both toggles active for a title on both lists" do
+        create(:collection_entry, :both_lists, user: user, imdb_id: "tt1375666")
+        stub_movie_metadata
+
+        get content_preview_path(type: "movie", imdb_id: "tt1375666")
+
+        doc = Nokogiri::HTML(response.body)
+        %w[library wishlist].each do |list|
+          expect(doc.at_css("[data-toggle-button-state-value='#{list}']")["aria-pressed"]).to eq("true")
+        end
+      end
+
+      it "does not reflect another user's collection" do
+        create(:collection_entry, :wishlist, user: create(:user), imdb_id: "tt1375666")
+        stub_movie_metadata
+
+        get content_preview_path(type: "movie", imdb_id: "tt1375666")
+
+        wishlist = Nokogiri::HTML(response.body).at_css("[data-toggle-button-state-value='wishlist']")
+        expect(wishlist["data-toggle-button-active-value"]).to eq("false")
+      end
+
+      it "answers a bad gateway with a link to the full page when metadata fails" do
+        stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json").to_return(status: 500)
+
+        get content_preview_path(type: "movie", imdb_id: "tt1375666")
+
+        expect(response).to have_http_status(:bad_gateway)
+        expect(response.body).to include("data-content-preview-body", "Details are unavailable right now.")
+        expect(response.body).to include(%(href="#{content_path(type: "movie", imdb_id: "tt1375666")}"))
+        expect(response.body).not_to include("data-collection-actions")
+      end
+
+      it "rejects an invalid content type" do
+        get content_preview_path(type: "episode", imdb_id: "tt1375666")
+        expect(response).to redirect_to(root_path)
+      end
+    end
+  end
+
   describe "GET /content/:type/:imdb_id/status" do
     let(:other_user) { create(:user) }
 
@@ -232,7 +354,15 @@ RSpec.describe "Content", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("application/json")
-      expect(response.parsed_body).to eq("state" => "wishlist")
+      expect(response.parsed_body).to eq("library" => false, "wishlist" => true, "state" => "wishlist")
+    end
+
+    it "reports a title on both lists" do
+      create(:collection_entry, :both_lists, user: user, imdb_id: "tt1375666")
+
+      get content_status_path(type: "movie", imdb_id: "tt1375666")
+
+      expect(response.parsed_body).to include("library" => true, "wishlist" => true)
     end
 
     it "does not expose another user's membership" do
@@ -241,7 +371,7 @@ RSpec.describe "Content", type: :request do
       get content_status_path(type: "movie", imdb_id: "tt1375666")
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq("state" => "none")
+      expect(response.parsed_body).to eq("library" => false, "wishlist" => false, "state" => "none")
     end
 
     it "rejects an invalid imdb_id" do

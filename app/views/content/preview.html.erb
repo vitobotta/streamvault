@@ -1,0 +1,112 @@
+<%
+  details_path = content_path(type: @type, imdb_id: @imdb_id)
+  kind = @type == "show" ? "Series" : "Film"
+%>
+<div class="content-preview__body" data-content-preview-body>
+  <button type="button" class="content-preview__close" data-preview-close aria-label="Close details">
+    <%= icon :x %>
+  </button>
+
+  <% if @metadata %>
+    <%
+      collection_params = { collection_entry: { content_type: @type, imdb_id: @imdb_id, title: @metadata[:title], poster_url: @metadata[:poster_url], year: @metadata[:year]&.to_i } }.to_query
+      status_path = content_status_path(type: @type, imdb_id: @imdb_id)
+      seasons = @metadata[:total_seasons].to_i
+    %>
+    <div class="content-preview__head">
+      <div class="content-preview__poster <%= 'poster-card__art--fallback' if @metadata[:poster_url].blank? %>">
+        <% if @metadata[:poster_url].present? %>
+          <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster" decoding="async">
+        <% else %>
+          <span class="poster-card__initial" aria-hidden="true"><%= @metadata[:title].to_s[0].to_s.upcase %></span>
+        <% end %>
+      </div>
+
+      <div class="min-w-0">
+        <p class="kicker mb-1.5"><%= kind %></p>
+        <h2 class="content-preview__title" id="content-preview-title"><%= @metadata[:title] %></h2>
+
+        <div class="content-preview__meta">
+          <% if @metadata[:year].present? %>
+            <span class="t-num"><%= @metadata[:year] %></span>
+          <% end %>
+          <% if @type != "show" && @metadata[:runtime].present? %>
+            <span class="meta-dot t-num"><%= @metadata[:runtime] %></span>
+          <% end %>
+          <% if @type == "show" && seasons.positive? %>
+            <span class="meta-dot"><%= seasons %> <%= seasons == 1 ? "season" : "seasons" %></span>
+          <% end %>
+        </div>
+
+        <% if @metadata[:imdb_rating].present? || @metadata[:rated].present? %>
+          <div class="mt-2 flex flex-wrap items-center gap-1.5">
+            <% if @metadata[:imdb_rating].present? %>
+              <span class="chip chip--gold"><%= icon :star, css: "w-3 h-3" %> IMDb <%= @metadata[:imdb_rating] %></span>
+            <% end %>
+            <% if @metadata[:rated].present? %>
+              <span class="chip"><%= @metadata[:rated] %></span>
+            <% end %>
+          </div>
+        <% end %>
+
+        <% if @metadata[:genre].present? %>
+          <p class="content-preview__genre"><%= @metadata[:genre] %></p>
+        <% end %>
+      </div>
+    </div>
+
+    <% if @metadata[:plot].present? %>
+      <p class="content-preview__plot"><%= @metadata[:plot] %></p>
+    <% end %>
+
+    <% if @metadata[:actors].present? %>
+      <p class="content-preview__cast"><span class="text-ink-300">Cast</span> <%= @metadata[:actors] %></p>
+    <% end %>
+
+    <div class="content-preview__actions">
+      <div class="collection-actions" data-collection-actions>
+        <button type="button"
+                class="collection-btn <%= 'collection-btn--active' if @in_library %>"
+                data-controller="toggle-button"
+                data-action="click->toggle-button#toggle"
+                data-toggle-button-state-value="library"
+                data-toggle-button-url-value="<%= collection_path %>"
+                data-toggle-button-active-value="<%= @in_library %>"
+                data-toggle-button-status-url-value="<%= status_path %>"
+                data-toggle-button-params-value="<%= collection_params %>"
+                aria-pressed="<%= @in_library %>"
+                title="<%= @in_library ? 'Remove from library' : 'Add to library' %>">
+          <span data-toggle-icon><%= icon(@in_library ? :check : :plus) %></span>
+          <span data-toggle-label><%= @in_library ? "In library" : "Library" %></span>
+        </button>
+
+        <button type="button"
+                class="collection-btn <%= 'collection-btn--active' if @in_wishlist %>"
+                data-controller="toggle-button"
+                data-action="click->toggle-button#toggle"
+                data-toggle-button-state-value="wishlist"
+                data-toggle-button-url-value="<%= collection_path %>"
+                data-toggle-button-active-value="<%= @in_wishlist %>"
+                data-toggle-button-status-url-value="<%= status_path %>"
+                data-toggle-button-params-value="<%= collection_params %>"
+                aria-pressed="<%= @in_wishlist %>"
+                title="<%= @in_wishlist ? 'Remove from wishlist' : 'Add to wishlist' %>">
+          <span data-toggle-icon><%= icon :wishlist %></span>
+          <span data-toggle-label><%= @in_wishlist ? "On wishlist" : "Wishlist" %></span>
+        </button>
+      </div>
+
+      <%= link_to details_path, class: "content-preview__more", data: { page_loader: "link" } do %>
+        More details <%= icon :arrow_right %>
+      <% end %>
+    </div>
+  <% else %>
+    <p class="kicker mb-1.5"><%= kind %></p>
+    <p class="content-preview__plot">Details are unavailable right now.</p>
+    <div class="content-preview__actions">
+      <%= link_to details_path, class: "content-preview__more", data: { page_loader: "link" } do %>
+        Open the title page <%= icon :arrow_right %>
+      <% end %>
+    </div>
+  <% end %>
+</div>

@@ -17,8 +17,16 @@
   watched = local_assigns.fetch(:watched, false)
   series_progress = local_assigns[:series_progress]
   card_progress = series_progress ? series_progress[:percentage] : progress
+  # Details preview on hover (or the info button on touch). Opt-in per call
+  # site: cards whose click resumes playback pass none.
+  preview_path = local_assigns[:preview_path]
 %>
-<article class="poster-card group">
+<article class="poster-card group"
+         <% if preview_path.present? %>
+           data-controller="content-preview"
+           data-content-preview-url-value="<%= preview_path %>"
+           data-action="pointerenter->content-preview#enter pointerleave->content-preview#leave"
+         <% end %>>
   <%= link_to link_path, class: "block", data: { page_loader: "link" }, aria: { label: play_label } do %>
     <div class="poster-card__art <%= 'poster-card__art--fallback' if poster_url.blank? %>">
       <% if poster_url.present? %>
@@ -49,8 +57,17 @@
     </div>
   <% end %>
 
-  <% if controls.present? || remove_path.present? || watch_path.present? %>
+  <% if controls.present? || remove_path.present? || watch_path.present? || preview_path.present? %>
     <div class="poster-card__controls">
+      <% if preview_path.present? %>
+        <button type="button" class="card-action card-action--info"
+                data-action="content-preview#open"
+                title="Details"
+                aria-label="Show details for <%= title %>"
+                aria-haspopup="dialog">
+          <%= icon :info %>
+        </button>
+      <% end %>
       <% if watch_path.present? %>
         <%= button_to watch_path, method: :patch, params: watch_params,
                       class: "card-action #{'card-action--active' if watched}",
@@ -65,7 +82,7 @@
         <% end %>
       <% end %>
       <% if controls.present? %>
-        <%= button_to collection_path, method: :patch, params: { state: "none", collection_entry: { imdb_id: imdb_id } }, class: "card-action card-action--danger", title: "Remove", aria: { label: "Remove #{title} from #{controls}" } do %>
+        <%= button_to collection_path, method: :patch, params: { list: controls.to_s, active: false, collection_entry: { imdb_id: imdb_id } }, class: "card-action card-action--danger", title: "Remove", aria: { label: "Remove #{title} from #{controls}" } do %>
           <%= icon :x %>
         <% end %>
       <% end %>

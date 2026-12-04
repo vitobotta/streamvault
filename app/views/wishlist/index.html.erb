@@ -45,6 +45,7 @@
       <%= render "shared/poster_card",
                  item: entry,
                  link_path: content_path(type: entry.content_type, imdb_id: entry.imdb_id),
+                 preview_path: content_preview_path(type: entry.content_type, imdb_id: entry.imdb_id),
                  subtitle: [entry.year, entry.content_type == "show" ? "Series" : "Film"].compact.join(" · "),
                  controls: :wishlist %>
     <% end %>

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_05_090000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
   create_table "app_settings", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.text "realdebrid_api_key"
@@ -24,6 +24,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_05_090000) do
     t.integer "content_type", default: 0, null: false
     t.datetime "created_at", null: false
     t.string "imdb_id", null: false
+    t.boolean "in_library", default: false, null: false
+    t.boolean "in_wishlist", default: false, null: false
     t.integer "list_state", default: 1, null: false
     t.string "poster_url"
     t.integer "series_total_episodes"
@@ -34,6 +36,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_05_090000) do
     t.integer "year"
     t.index ["content_type"], name: "index_collection_entries_on_content_type"
     t.index ["user_id", "imdb_id"], name: "idx_collection_entries_unique", unique: true
+    t.index ["user_id", "in_library"], name: "idx_collection_entries_library"
+    t.index ["user_id", "in_wishlist"], name: "idx_collection_entries_wishlist"
     t.index ["user_id", "list_state"], name: "idx_collection_entries_state"
     t.index ["user_id"], name: "index_collection_entries_on_user_id"
   end
