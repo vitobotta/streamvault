@@ -2,16 +2,13 @@
 
 class TranscodeController < ApplicationController
   include ActionController::Live
+  include LiveStreamAuthentication
   include ResolvedSourceAccess
-
-  MAX_START_SECONDS = 24 * 60 * 60
-
-  before_action :authenticate_user!
+  include PlaybackRequestParams
 
   # GET /transcode?source=...&start_seconds=... — FFmpeg transcode proxy
   def stream
     start_seconds = normalized_start_seconds(params[:start_seconds])
-
 
     # Set streaming headers — not committed until the first response.stream.write.
     # If TranscodeError fires before any data is written, we can still
@@ -20,7 +17,7 @@ class TranscodeController < ApplicationController
     response.headers["Content-Disposition"] = "inline; filename=\"stream.mp4\""
     response.headers["Cache-Control"] = "no-cache"
     response.headers["Accept-Ranges"] = "none"
-    # Disable proxy buffering (kamal-proxy / nginx) so ffmpeg output
+    # Disable proxy buffering (nginx and compatible proxies) so ffmpeg output
     # reaches the browser immediately, not buffered in the proxy.
     response.headers["X-Accel-Buffering"] = "no"
 
@@ -76,7 +73,8 @@ class TranscodeController < ApplicationController
         response.headers.delete("Cache-Control")
         response.headers.delete("Accept-Ranges")
         response.status = :bad_gateway
-        response.stream.write("Unable to start stream: #{e.message}")
+        # The detail (ffmpeg stderr) stays in the log: it can name the source.
+        response.stream.write("Unable to start stream")
       end
     rescue ActionController::Live::ClientDisconnected, IOError => e
       outcome = "client_disconnected"
@@ -98,20 +96,8 @@ class TranscodeController < ApplicationController
 
   private
 
-  def normalized_playback_id(value)
-    sanitized = value.to_s.gsub(/[^a-zA-Z0-9_-]/, "").first(80)
-    sanitized.presence || "unknown"
-  end
-
   def normalized_load_id(value)
     value.to_i.clamp(0, 1_000_000)
-  end
-
-  def normalized_start_seconds(value)
-    seconds = value.to_f
-    return 0 unless seconds.finite? && seconds.positive?
-
-    [ seconds, MAX_START_SECONDS ].min
   end
 
   # The socket error behind ActionController::Live::ClientDisconnected says

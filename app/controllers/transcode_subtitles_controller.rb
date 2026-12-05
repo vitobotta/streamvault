@@ -2,6 +2,7 @@
 
 class TranscodeSubtitlesController < ApplicationController
   include ResolvedSourceAccess
+  include PlaybackRequestParams
 
   before_action :authenticate_user!
 
@@ -27,12 +28,6 @@ class TranscodeSubtitlesController < ApplicationController
   end
 
   private
-
-
-  def normalized_start_seconds(value)
-    seconds = value.to_f
-    seconds.finite? && seconds.positive? ? seconds : 0
-  end
 
   def normalized_duration_seconds(value)
     seconds = value.to_i

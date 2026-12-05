@@ -1,8 +1,6 @@
 require "rails_helper"
 
 RSpec.describe PlaybackDescriptor do
-  include ActiveSupport::Testing::TimeHelpers
-
   let(:user) { create(:user) }
   let(:issued_at) { Time.zone.local(2026, 7, 27, 12, 0, 0) }
 

@@ -20,6 +20,9 @@
 
   # Highest-confidence source: RealDebrid-cached first, then compatibility.
   best_stream = @streams.present? ? @streams.max_by { |s| [s[:rd_plus] ? 1 : 0, s[:compatibility_score].to_i] } : nil
+  movie_play_params = if @metadata
+    { imdb_id: @imdb_id, type: @type, title: @metadata[:title], poster_url: @metadata[:poster_url], duration: @metadata[:runtime_seconds] }
+  end
 
 %>
 
@@ -114,7 +117,7 @@
           <div class="mt-7 flex flex-wrap items-center gap-2.5">
             <% if @type != "show" && best_stream.present? %>
               <%= button_to streaming_index_path,
-                            params: { imdb_id: @imdb_id, type: @type, title: @metadata[:title], poster_url: @metadata[:poster_url], duration: @metadata[:runtime_seconds], resolve_url: best_stream[:resolve_url], filename: best_stream[:filename], raw_size: best_stream[:raw_size], video_codec: best_stream[:video_codec], compatibility_score: best_stream[:compatibility_score] },
+                            params: movie_play_params.merge(selection: stream_selection_token(best_stream, movie_play_params)),
                             class: "btn-primary btn-lg",
                             data: { page_loader: "stream" } do %>
                 <%= icon :play, css: "w-4 h-4" %>
@@ -244,7 +247,6 @@
             ordered_streams = @streams.sort_by { |s| [s[:rd_plus] ? 0 : 1, -s[:compatibility_score].to_i] }
             visible_streams = ordered_streams.first(6)
             hidden_streams = ordered_streams.drop(6)
-            movie_play_params = { imdb_id: @imdb_id, type: @type, title: @metadata[:title], poster_url: @metadata[:poster_url], duration: @metadata[:runtime_seconds] }
           %>
           <div class="source-list">
             <% visible_streams.each do |stream| %>

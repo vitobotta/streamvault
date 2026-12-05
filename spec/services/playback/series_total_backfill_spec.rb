@@ -29,6 +29,18 @@ RSpec.describe Playback::SeriesTotalBackfill do
     expect(entry.series_total_episodes_synced_at).to be_present
   end
 
+  it "does not record a total of zero when the catalogue lists no episodes" do
+    entry = create(:collection_entry, :show, user: user, imdb_id: "tt0903747")
+    stub_metadata(ServiceResult.success(episodes: []))
+
+    result = service.call(CollectionEntry.shows.library.where(series_total_episodes: nil))
+
+    expect(result.updated).to eq(0)
+    expect(result.skipped).to eq(1)
+    expect(entry.reload.series_total_episodes).to be_nil
+    expect(entry.series_total_episodes_synced_at).to be_nil
+  end
+
   it "leaves entries untouched when metadata cannot be loaded" do
     entry = create(:collection_entry, :show, user: user, imdb_id: "tt0903747")
     stub_metadata(ServiceResult.failure("Unavailable"))

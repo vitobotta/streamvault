@@ -31,6 +31,9 @@ class PlaylistItemsController < ApplicationController
     else
       redirect_to playlist_path(@playlist), alert: item.errors.full_messages.to_sentence
     end
+  rescue ActiveRecord::RecordNotUnique
+    # A double submit lost the race to the unique index.
+    redirect_to playlist_path(@playlist), notice: "Already in this playlist."
   end
 
   def destroy

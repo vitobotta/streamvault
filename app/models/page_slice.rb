@@ -22,6 +22,7 @@ PageSlice = Data.define(:items, :page, :per_page, :total, :total_pages) do
   def any_pages?
     total_pages.positive?
   end
+
   def first_item_number
     total.zero? ? 0 : ((page - 1) * per_page) + 1
   end
@@ -29,7 +30,6 @@ PageSlice = Data.define(:items, :page, :per_page, :total, :total_pages) do
   def last_item_number
     [ page * per_page, total ].min
   end
-
 
   private_class_method def self.build(page:, per_page:, max_per_page:, total:)
     normalized_per_page = per_page.to_i.clamp(1, max_per_page)

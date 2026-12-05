@@ -19,6 +19,7 @@ class CollectionsController < ApplicationController
       render json: { error: "Invalid collection state" }, status: :unprocessable_entity
       return
     end
+    return if reject_restricted_addition(flags)
 
     respond_with_entry(persist_flags!(flags))
   rescue ActiveRecord::RecordInvalid => e
@@ -34,6 +35,20 @@ class CollectionsController < ApplicationController
   end
 
   private
+
+  # A child account cannot save a title above its rating limit. Removing is
+  # always allowed, so a title saved before the limit applied can be cleared.
+  def reject_restricted_addition(flags)
+    return false unless flags.values.any?
+    return false if parental_content_policy.allowed?(entry_params[:imdb_id])
+
+    message = "This content is not available for this account."
+    respond_to do |format|
+      format.html { redirect_back fallback_location: root_path, alert: message }
+      format.json { render json: { error: message }, status: :forbidden }
+    end
+    true
+  end
 
   # { in_library: bool }, { in_wishlist: bool }, both, or nil when invalid.
   def requested_flags

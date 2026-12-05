@@ -287,6 +287,60 @@ RSpec.describe "Age restrictions", type: :request do
       expect(response.body).to include("Family Adventure")
       expect(response.body).not_to include("Late Night Thriller")
     end
+
+    it "fills each page with allowed titles instead of leaving gaps" do
+      allowed = Array.new(3) { |index| "tt10000#{index}0" }
+      hidden = Array.new(3) { |index| "tt20000#{index}0" }
+      # Interleaved newest-first, so the first unfiltered page would hold one
+      # allowed title and one hidden title.
+      allowed.zip(hidden).flatten.each_with_index do |imdb_id, index|
+        create(:collection_entry, user: restricted_user, imdb_id: imdb_id, title: "Title #{imdb_id}",
+                                  content_type: :movie, created_at: index.minutes.ago)
+      end
+      sign_in restricted_user
+      stub_ratings(allowed.to_h { |id| [ id, "PG" ] }.merge(hidden.to_h { |id| [ id, "R" ] }))
+
+      get library_index_path, params: { per_page: 2 }
+
+      expect(response.body).to include("Title #{allowed[0]}", "Title #{allowed[1]}")
+      expect(response.body).not_to include("Title #{allowed[2]}")
+      hidden.each { |id| expect(response.body).not_to include("Title #{id}") }
+
+      get library_index_path, params: { per_page: 2, page: 2 }
+
+      expect(response.body).to include("Title #{allowed[2]}")
+    end
+
+    it "does not let a restricted account save a title above its limit" do
+      sign_in restricted_user
+      stub_ratings("tt1375666" => "PG-13", "tt0994312" => "R")
+      entry = { content_type: "movie", title: "Late Night Thriller", imdb_id: "tt0994312" }
+
+      expect {
+        patch collection_path, params: { list: "library", active: "true", collection_entry: entry }, as: :json
+      }.not_to change(CollectionEntry, :count)
+
+      expect(response).to have_http_status(:forbidden)
+
+      expect {
+        patch collection_path,
+              params: { list: "library", active: "true", collection_entry: entry.merge(imdb_id: "tt1375666", title: "Family Adventure") },
+              as: :json
+      }.to change(CollectionEntry, :count).by(1)
+    end
+
+    it "still lets a restricted account remove a title saved before the limit" do
+      create(:collection_entry, user: restricted_user, imdb_id: "tt0994312", title: "Late Night Thriller", content_type: :movie)
+      sign_in restricted_user
+      stub_ratings("tt0994312" => "R")
+
+      expect {
+        patch collection_path,
+              params: { list: "library", active: "false",
+                        collection_entry: { content_type: "movie", title: "Late Night Thriller", imdb_id: "tt0994312" } },
+              as: :json
+      }.to change(CollectionEntry, :count).by(-1)
+    end
   end
 
   describe "home rows" do

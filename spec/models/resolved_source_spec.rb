@@ -41,6 +41,26 @@ RSpec.describe ResolvedSource do
     expect(described_class.new(url: "https://stremthru.example.com/file/video.mp4").service).to be_nil
   end
 
+  it "accepts regional RealDebrid download hosts" do
+    source = described_class.new(url: "https://lon1.download.real-debrid.com/d/file/video.mp4")
+
+    expect(source.service).to eq("realdebrid")
+    expect(source.request_headers(user)).to eq("Authorization" => "Bearer own_rd_key")
+  end
+
+  it "rejects the debrid API, site and apex hosts, which never serve media" do
+    %w[
+      https://api.real-debrid.com/rest/1.0/user
+      https://real-debrid.com/torrents
+      https://www.real-debrid.com/
+      https://api.torbox.app/v1/api/user/me
+      https://torbox.app/settings
+      https://evilreal-debrid.com/video.mp4
+    ].each do |url|
+      expect { described_class.new(url: url) }.to raise_error(described_class::Invalid), url
+    end
+  end
+
   it "rejects a host outside the allowlist" do
     expect { described_class.new(url: "https://evil.example/video.mp4") }.to raise_error(described_class::Invalid)
   end

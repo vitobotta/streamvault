@@ -4,9 +4,13 @@
 # Production uses a single Postgres database for primary, cache, and
 # queue storage.
 
+# One connection per Puma thread, plus headroom: a request can fan out to
+# worker threads that read Solid Cache, and the job worker needs its threads
+# plus two. Set DB_POOL to size the pool independently of RAILS_MAX_THREADS.
+<% db_pool = ENV.fetch("DB_POOL") { ENV.fetch("RAILS_MAX_THREADS", 12).to_i + 4 } %>
 default: &default
   adapter: sqlite3
-  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  pool: <%= db_pool %>
   timeout: 5000
 
 development:
@@ -20,10 +24,10 @@ test:
   <<: *default
   database: storage/test.sqlite3
 
-# Production: single Postgres database.
-# Configured via DATABASE_URL or individual env vars.
+# Production: one Postgres database, set by DATABASE_URL. It also holds the
+# Solid Cache and Solid Queue tables.
 production:
   adapter: postgresql
   encoding: unicode
-  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+  pool: <%= db_pool %>
   url: <%= ENV["DATABASE_URL"] %>

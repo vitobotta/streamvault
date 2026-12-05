@@ -11,6 +11,19 @@ module ApplicationHelper
     @parental_rating_sources_missing = !ParentalControls::RatingResolver.sources_configured?
   end
 
+  # Seals one listed release for the signed-in account and the title in
+  # `play_params`; the "Watch" form posts this instead of the provider URL.
+  def stream_selection_token(stream, play_params)
+    StreamSelection.issue(
+      user: current_user,
+      stream: stream,
+      imdb_id: play_params[:imdb_id],
+      type: play_params[:type],
+      season: play_params[:season],
+      episode: play_params[:episode]
+    )
+  end
+
   def player_time(seconds)
     total_seconds = seconds.to_f
     return "0:00" unless total_seconds.finite? && total_seconds.positive?

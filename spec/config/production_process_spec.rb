@@ -29,7 +29,7 @@ RSpec.describe "production process configuration" do
 
       expect(status.success?).to be(true), error
       expect(output.lines.map(&:chomp)).to eq(
-        %w[false exec puma -t 5:5 -p 5000 -e production]
+        %w[false exec puma -p 5000 -e production]
       )
     end
   end

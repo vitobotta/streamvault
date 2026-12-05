@@ -25,6 +25,10 @@ Rails.application.configure do
     policy.connect_src :self
     # <video> uses blob: URLs (MediaSource) and the HLS playlist path.
     policy.media_src   :self, "blob:"
+    # Nothing here is framed, posts to another origin, or needs a <base>.
+    policy.base_uri    :self
+    policy.form_action :self
+    policy.frame_ancestors :none
     # Specify URI for violation reports
     # policy.report_uri "/csp-violation-report-endpoint"
   end

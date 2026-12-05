@@ -22,6 +22,10 @@ class RefreshRecommendationsJob < ApplicationJob
   # (DB-backed) — two concurrent callers can't both see nil and both
   # enqueue, which the old read-then-write pattern allowed.
   def self.enqueue_debounced(user_id)
+    # Without a TMDB token the job has nothing to do; do not write a lock and
+    # queue a no-op on every home page view.
+    return if ENV["TMDB_READ_ACCESS_TOKEN"].blank?
+
     lock_key = "recommendations:job:#{user_id}"
     return unless Rails.cache.write(lock_key, true, expires_in: DEBOUNCE_TTL, unless_exist: true)
 

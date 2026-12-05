@@ -60,6 +60,54 @@ RSpec.describe HlsSessionManager do
     end
   end
 
+  describe ".create" do
+    let(:process) { instance_double(Media::Transcoder::HlsProcess, pid: 4242, close_diagnostics: nil, diagnostic: "") }
+    let(:arguments) do
+      { user_id: user.id, input_url: "https://download.real-debrid.com/d/a/b.mkv", headers: {}, start_seconds: 0,
+        audio_stream: nil, subtitle_stream: nil, default_language: "ENG", preferred_languages: [ "ENG" ] }
+    end
+
+    before do
+      allow(Media::Transcoder).to receive(:transcode_to_hls).and_return(process)
+      allow(Media::ProcessManager).to receive(:kill_group)
+      allow(described_class).to receive(:monitor_process)
+    end
+
+    it "stops an account's oldest sessions once it reaches the limit" do
+      other_user = create(:user)
+      foreign = HlsSession.create!(user: other_user, session_id: SecureRandom.hex(16), pid: 11)
+      existing = Array.new(described_class::MAX_SESSIONS_PER_USER) do |index|
+        HlsSession.create!(user: user, session_id: SecureRandom.hex(16), pid: 100 + index).tap do |record|
+          record.update_columns(created_at: (10 - index).minutes.ago)
+        end
+      end
+
+      created = described_class.create(**arguments)
+
+      remaining = HlsSession.where(user: user).pluck(:session_id)
+      expect(remaining).to contain_exactly(existing[1].session_id, existing[2].session_id, created.session_id)
+      expect(Media::ProcessManager).to have_received(:kill_group).with(100)
+      expect(HlsSession.exists?(foreign.id)).to be(true)
+    ensure
+      HlsSession.where(user: other_user).delete_all if other_user
+      FileUtils.rm_rf(created.storage_path) if created
+    end
+  end
+
+  describe ".forget_stale_pids" do
+    it "clears PIDs inherited from a previous container so they are never signalled" do
+      record = create_record
+      record.update_columns(pid: 31_337)
+      allow(Media::ProcessManager).to receive(:kill_group)
+
+      described_class.forget_stale_pids
+      described_class.stop(session_id)
+
+      expect(Media::ProcessManager).not_to have_received(:kill_group)
+      expect(HlsSession.find_by(session_id: session_id)).to be_nil
+    end
+  end
+
   describe ".cleanup_orphan_directories" do
     it "removes stale untracked directories without touching active sessions" do
       stale_time = 1.hour.ago.to_time

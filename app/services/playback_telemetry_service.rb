@@ -55,6 +55,7 @@ class PlaybackTelemetryService
       video_width: bounded_log_integer(attributes[:video_width], 0, 16_384),
       video_height: bounded_log_integer(attributes[:video_height], 0, 16_384),
       start_seconds: finite_log_number(attributes[:start_seconds]),
+      quality: sanitize_log_value(attributes[:quality], 8),
       user_id: user_id
     }
 
@@ -65,6 +66,8 @@ class PlaybackTelemetryService
   private
 
   def sanitize_log_value(value, max_length)
+    return "" unless value.is_a?(String) || value.is_a?(Numeric) || value.is_a?(Symbol)
+
     value.to_s.gsub(/[\r\n\t]/, " ").first(max_length)
   end
 
@@ -73,8 +76,10 @@ class PlaybackTelemetryService
     number&.finite? ? number.round(2) : 0
   end
 
+  # A crafted array or hash parameter has no #to_i; it logs as the minimum.
   def bounded_log_integer(value, minimum, maximum)
-    value.to_i.clamp(minimum, maximum)
+    number = value.respond_to?(:to_i) ? value.to_i : minimum
+    number.clamp(minimum, maximum)
   end
 
   def boolean(value)

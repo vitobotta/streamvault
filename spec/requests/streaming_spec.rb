@@ -40,6 +40,10 @@ RSpec.describe "Streaming", type: :request do
     context "when authenticated with RealDebrid key" do
       before { sign_in user }
 
+      def selection_token(owner: user, imdb_id: "tt1375666", type: "movie", **stream)
+        StreamSelection.issue(user: owner, stream: stream, imdb_id: imdb_id, type: type)
+      end
+
       it "starts a stream and redirects to player page" do
         stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
           .to_return(
@@ -88,8 +92,10 @@ RSpec.describe "Streaming", type: :request do
           imdb_id: "tt1375666",
           type: "movie",
           title: "Inception",
-          resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
-          filename: "Inception.mp4"
+          selection: selection_token(
+            resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
+            filename: "Inception.mp4"
+          )
         }
 
         expect_playback_redirect(
@@ -131,10 +137,12 @@ RSpec.describe "Streaming", type: :request do
           type: "movie",
           title: "Inception",
           duration: 8_880,
-          resolve_url: selected_url,
-          filename: "Inception4K.mkv",
-          raw_size: 92_898_311_496,
-          video_codec: "hevc"
+          selection: selection_token(
+            resolve_url: selected_url,
+            filename: "Inception4K.mkv",
+            raw_size: 92_898_311_496,
+            video_codec: "hevc"
+          )
         }
 
         expect_playback_redirect(
@@ -147,6 +155,57 @@ RSpec.describe "Streaming", type: :request do
           direct_play_hint: true
         )
         expect(WebMock).not_to have_requested(:get, selected_url)
+      end
+
+      it "ignores a client-supplied resolve URL and picks a listed release itself" do
+        stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
+          .to_return(status: 200, body: { "meta" => { "id" => "tt1375666", "name" => "Inception" } }.to_json,
+                     headers: { "Content-Type" => "application/json" })
+        stub_request(:get, %r{torrentio\.strem\.fun/([^/]+/)?stream/movie/tt1375666\.json})
+          .to_return(
+            status: 200,
+            body: {
+              "streams" => [
+                { "title" => "Inception ENG 1080p", "url" => "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4", "behaviorHints" => { "filename" => "Inception.mp4" } }
+              ]
+            }.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+        stub_request(:get, "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4")
+          .to_return(status: 302, headers: { "Location" => "https://download.real-debrid.com/d/file123/Inception.mp4" })
+
+        post streaming_index_path, params: {
+          imdb_id: "tt1375666", type: "movie", title: "Inception",
+          resolve_url: "https://api.real-debrid.com/rest/1.0/user", filename: "user.mp4"
+        }
+
+        expect(WebMock).not_to have_requested(:get, "https://api.real-debrid.com/rest/1.0/user")
+        expect_playback_redirect(
+          user: user,
+          source_url: "https://download.real-debrid.com/d/file123/Inception.mp4",
+          filename: "Inception.mp4",
+          content_ref: { imdb_id: "tt1375666", type: "movie", season: nil, episode: nil },
+          title: "Inception",
+          duration: 0
+        )
+      end
+
+      it "rejects a selection sealed for another title, another account, or tampered with" do
+        url = "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4"
+        tokens = [
+          selection_token(imdb_id: "tt0000001", resolve_url: url, filename: "Other.mp4"),
+          selection_token(owner: create(:user), resolve_url: url, filename: "Inception.mp4"),
+          "#{selection_token(resolve_url: url, filename: 'Inception.mp4')}x",
+          "not-a-token"
+        ]
+
+        tokens.each do |token|
+          post streaming_index_path, params: { imdb_id: "tt1375666", type: "movie", title: "Inception", selection: token }
+
+          expect(response).to redirect_to(root_path)
+          expect(flash[:alert]).to include("expired")
+        end
+        expect(WebMock).not_to have_requested(:get, url)
       end
 
       it "prefers saved progress duration over metadata runtime" do
@@ -166,8 +225,10 @@ RSpec.describe "Streaming", type: :request do
           imdb_id: "tt1375666",
           type: "movie",
           title: "Inception",
-          resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
-          filename: "Inception.mp4"
+          selection: selection_token(
+            resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
+            filename: "Inception.mp4"
+          )
         }
 
         expect_playback_redirect(

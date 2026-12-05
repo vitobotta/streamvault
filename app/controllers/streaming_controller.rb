@@ -5,10 +5,9 @@ class StreamingController < ApplicationController
 
   layout "player"
   before_action :authenticate_user!
-  # stall_telemetry is a diagnostic endpoint — it should work even if
-  # the user hasn't configured a debrid key yet (so we can see stalls from
-  # the player regardless of auth state).  progress is excluded because
-  # it's a fire-and-forget save that doesn't need the key.
+  # stall_telemetry is a diagnostic endpoint: it must work for a signed-in
+  # account that has no debrid key yet. progress is excluded because it is a
+  # fire-and-forget save that does not need the key.
   before_action :verify_debrid_key!, except: [ :progress, :stall_telemetry ]
 
   # POST /streaming — start stream, redirect to player page
@@ -17,6 +16,7 @@ class StreamingController < ApplicationController
     type = params[:type]
     return if reject_invalid_imdb_id!(imdb_id) || reject_invalid_content_type!(type)
 
+    selection = selected_stream(imdb_id, type)
     result = PlaybackStartService.new(current_user).start(
       imdb_id: imdb_id,
       type: type,
@@ -25,14 +25,7 @@ class StreamingController < ApplicationController
       title: params[:title],
       poster_url: params[:poster_url],
       requested_duration: params[:duration].presence || params[:duration_seconds].presence,
-      selection: {
-        resolve_url: params[:resolve_url],
-        filename: params[:filename],
-        duration: params[:duration],
-        raw_size: params[:raw_size],
-        video_codec: params[:video_codec],
-        compatibility_score: params[:compatibility_score]
-      }
+      selection: selection.merge(duration: params[:duration])
     )
 
     if result.success?
@@ -40,7 +33,10 @@ class StreamingController < ApplicationController
     else
       redirect_back fallback_location: root_path, alert: result.error_message
     end
+  rescue StreamSelection::Invalid
+    redirect_back fallback_location: root_path, alert: "That source link has expired. Reload the page and choose it again."
   end
+
   def show
     descriptor = PlaybackDescriptor.resolve(token: params[:playback], user: current_user)
     content_ref = descriptor.content_ref
@@ -173,6 +169,7 @@ class StreamingController < ApplicationController
   rescue ArgumentError => e
     render json: { error: e.message }, status: :unprocessable_entity
   end
+
   # POST /streaming/stall_telemetry — structured, credential-free
   # diagnostics correlated by a client-generated playback ID.
   def stall_telemetry
@@ -181,6 +178,22 @@ class StreamingController < ApplicationController
   end
 
   private
+
+  # A chosen release arrives as a sealed token (see StreamSelection), never as
+  # a URL: the client cannot name what the server fetches. With no token the
+  # server picks the best listed release itself.
+  def selected_stream(imdb_id, type)
+    return {} if params[:selection].blank?
+
+    StreamSelection.resolve(
+      token: params[:selection],
+      user: current_user,
+      imdb_id: imdb_id,
+      type: type,
+      season: params[:season],
+      episode: params[:episode]
+    )
+  end
 
   def start_resume(imdb_id, type, target)
     result = PlaybackStartService.new(current_user).resume(imdb_id: imdb_id, type: type, target: target)

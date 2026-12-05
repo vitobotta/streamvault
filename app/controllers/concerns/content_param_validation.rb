@@ -6,8 +6,8 @@
 # attacks against the upstream APIs (Torrentio/Cinemeta/TMDB/Comet)
 # where a crafted imdb_id could hit unintended endpoints.
 module ContentParamValidation
-  IMDB_ID_PATTERN = /\A(tt\d{7,8})\z/.freeze
-  VALID_TYPES = %w[movie show].freeze
+  IMDB_ID_PATTERN = ContentRef::IMDB_ID_PATTERN
+  VALID_TYPES = ContentRef::TYPES
 
   # Returns true if +value+ is a valid IMDb ID (e.g. "tt12345678").
   def valid_imdb_id?(value)
@@ -17,14 +17,6 @@ module ContentParamValidation
   # Returns true if +value+ is "movie" or "show".
   def valid_content_type?(value)
     VALID_TYPES.include?(value.to_s)
-  end
-
-  # Returns true if +value+ is a positive integer (as string or int).
-  def valid_episode_number?(value)
-    int = value.to_i
-    int.to_s == value.to_s && int.positive?
-  rescue StandardError
-    false
   end
 
   # Render 400 if +imdb_id+ is invalid; returns true if it rendered.

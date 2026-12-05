@@ -22,9 +22,15 @@ require "shellwords"
 class Media::Transcoder
   FFMPEG_PATH = "ffmpeg"
   FFPROBE_PATH = "ffprobe"
+  # Every input is a remote HTTP(S) file. A container or playlist can name
+  # further URLs for ffmpeg to open, so the input may only ever use the
+  # protocols a debrid download needs: no local files, no UDP or RTP into the
+  # private network. Placed before -i, this applies to the input alone.
+  REMOTE_INPUT_ARGS = [ "-protocol_whitelist", "http,https,tcp,tls,crypto" ].freeze
   FMP4_FLAGS = "+frag_keyframe+empty_moov+default_base_moof"
   # Maximum bytes of stderr to include in error messages.
   STDERR_MAX_BYTES = 4096
+  URL_PATTERN = %r{\b[a-z][a-z0-9+.-]*://[^\s'"]+}i
   # HLS segment duration in seconds — balances latency against overhead.
   # 4s (up from 2s) gives iOS Safari a deeper natural buffer per
   # segment, reducing the periodic black-screen underruns that happen
@@ -433,7 +439,7 @@ class Media::Transcoder
 
     header_str = ffmpeg_headers(headers)
 
-    cmd = [ FFPROBE_PATH, "-v", "error" ]
+    cmd = [ FFPROBE_PATH, "-v", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [ "-show_entries", "format=duration:stream=duration:format_tags=DURATION:stream_tags=DURATION",
             "-of", "json",
@@ -462,12 +468,15 @@ class Media::Transcoder
     end
 
     header_str = ffmpeg_headers(headers)
-    cmd = [ FFPROBE_PATH, "-v", "error" ]
+    cmd = [ FFPROBE_PATH, "-v", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [
       "-show_chapters",
       "-show_entries",
-      "stream=index,codec_type,codec_name,codec_tag_string,width,height,pix_fmt,has_b_frames,channels,duration:" \
+      # The colour fields must be here too: this result is cached as the
+      # file's video stream, and HDR tone mapping is decided from them.
+      "stream=index,codec_type,codec_name,codec_tag_string,width,height,pix_fmt,has_b_frames,channels,duration," \
+        "color_transfer,color_primaries,color_space:" \
         "stream_tags=language,title,DURATION,duration:stream_disposition=default,forced,hearing_impaired,comment,lyrics,karaoke:" \
         "format=duration:format_tags=DURATION,duration:chapter=start_time,end_time:chapter_tags=title,TITLE",
       "-of",
@@ -476,14 +485,13 @@ class Media::Transcoder
     ]
 
     result = capture_command(cmd, timeout_seconds: 10)
-    if result.status&.success?
-      media_tracks = extract_media_tracks(result.stdout)
-      video_stream = extract_video_stream(result.stdout)
-    else
-      media_tracks = empty_media_tracks
-      video_stream = {}
-    end
+    # A failed probe is not a fact about the file. Caching it told every
+    # later request for ten minutes that the title had no audio tracks, no
+    # subtitles and an unknown codec, which forced a full transcode.
+    return { media_tracks: empty_media_tracks, video_stream: {} } unless result.status&.success?
 
+    media_tracks = extract_media_tracks(result.stdout)
+    video_stream = extract_video_stream(result.stdout)
     cache_store(input_url, media_tracks: media_tracks, video_stream: video_stream, **media_tracks.slice(:duration))
     { media_tracks: media_tracks, video_stream: video_stream }
   rescue StandardError
@@ -495,7 +503,7 @@ class Media::Transcoder
     return cached[:media_tracks] if cached && cached[:media_tracks]
 
     header_str = ffmpeg_headers(headers)
-    cmd = [ FFPROBE_PATH, "-v", "error" ]
+    cmd = [ FFPROBE_PATH, "-v", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [
       "-show_chapters",
@@ -509,7 +517,9 @@ class Media::Transcoder
     ]
 
     result = capture_command(cmd, timeout_seconds: 10)
-    tracks = result.status&.success? ? extract_media_tracks(result.stdout) : empty_media_tracks
+    return empty_media_tracks unless result.status&.success?
+
+    tracks = extract_media_tracks(result.stdout)
     cache_store(input_url, media_tracks: tracks, **tracks.slice(:duration))
     tracks
   rescue StandardError
@@ -570,7 +580,7 @@ class Media::Transcoder
     end
 
     header_str = ffmpeg_headers(headers)
-    cmd = [ FFMPEG_PATH, "-loglevel", "error" ]
+    cmd = [ FFMPEG_PATH, "-loglevel", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-analyzeduration", "1000000", "-probesize", "1000000" ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [ "-ss", seek_start_seconds.to_s ] if seek_start_seconds.positive?
@@ -608,7 +618,7 @@ class Media::Transcoder
 
   def self.extract_subtitle_packets_to_vtt(input_url, headers:, track:, start_seconds:, duration_seconds:)
     header_str = ffmpeg_headers(headers)
-    cmd = [ FFPROBE_PATH, "-v", "error" ]
+    cmd = [ FFPROBE_PATH, "-v", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [
       "-select_streams", track[:index].to_s,
@@ -791,7 +801,7 @@ class Media::Transcoder
       )
     end
 
-    cmd = [ FFMPEG_PATH, "-loglevel", "error" ]
+    cmd = [ FFMPEG_PATH, "-loglevel", "error", *REMOTE_INPUT_ARGS ]
     # fMP4/remux reads as fast as the bounded producer/consumer queues
     # allow. HLS applies its own realtime pacing plus initial burst below.
     # Reconnect on transport failures and clean early EOFs. RealDebrid CDN
@@ -1404,7 +1414,7 @@ class Media::Transcoder
     return cached[:video_stream] if cached&.key?(:video_stream)
 
     header_str = ffmpeg_headers(headers)
-    cmd = [ FFPROBE_PATH, "-v", "error" ]
+    cmd = [ FFPROBE_PATH, "-v", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [
       "-select_streams", "v:0",
@@ -1414,7 +1424,9 @@ class Media::Transcoder
     ]
 
     result = capture_command(cmd, timeout_seconds: 10)
-    stream = result.status&.success? ? extract_video_stream(result.stdout) : {}
+    return {} unless result.status&.success?
+
+    stream = extract_video_stream(result.stdout)
     cache_store(input_url, video_stream: stream)
     stream
   rescue StandardError
@@ -1431,7 +1443,7 @@ class Media::Transcoder
     return { anchor_seconds: 0.0, input_seek_seconds: 0.0, skip_seconds: 0.0 } if target.zero?
 
     header_str = ffmpeg_headers(headers)
-    cmd = [ FFPROBE_PATH, "-v", "error" ]
+    cmd = [ FFPROBE_PATH, "-v", "error", *REMOTE_INPUT_ARGS ]
     cmd += [ "-headers", header_str + "\r\n" ] if header_str.present?
     cmd += [
       "-select_streams", "v:0",
@@ -1646,9 +1658,15 @@ class Media::Transcoder
     return "" if s.empty?
     # Keep only the tail (most relevant — the actual error line)
     s = s[-STDERR_MAX_BYTES..] if s.bytesize > STDERR_MAX_BYTES
-    "stderr: #{s}"
+    "stderr: #{redact_urls(s)}"
   end
   private_class_method :stderr_summary
+
+  # ffmpeg names its input in error lines. The input is a signed debrid link,
+  # so it must not reach the log, the database or a response.
+  def self.redact_urls(text)
+    text.to_s.scrub("?").gsub(URL_PATTERN, "[url]")
+  end
 
   def self.sanitize_telemetry_id(value)
     sanitized = value.to_s.gsub(/[^a-zA-Z0-9_-]/, "").first(80)

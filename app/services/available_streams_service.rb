@@ -4,6 +4,7 @@ require "digest"
 
 class AvailableStreamsService
   CACHE_TTL = 60.seconds
+  CACHE_PURPOSE = "stream-listing-cache"
 
   def initialize(user, providers: nil, cache: Rails.cache, logger: Rails.logger)
     @user = user
@@ -18,15 +19,37 @@ class AvailableStreamsService
 
   def call(imdb_id:, type:, season: nil, episode: nil, title: nil)
     cache_key = cache_key_for(imdb_id, type, season, episode)
-    cached = @cache.read(cache_key)
+    cached = read_cached(cache_key)
     return cached if cached
 
     result = fetch_streams(imdb_id, type, season, episode, title)
-    @cache.write(cache_key, result, expires_in: CACHE_TTL) if result.success?
+    write_cached(cache_key, result) if result.success?
     result
   end
 
   private
+
+  # A listing's resolve URLs carry the debrid key, and the cache is a database
+  # table, so the listing is sealed before it is stored. The account's own
+  # key column is encrypted at rest for the same reason.
+  def write_cached(cache_key, result)
+    sealed = ApplicationToken.issue(
+      { "streams" => result.data.map(&:to_h) },
+      purpose: CACHE_PURPOSE,
+      expires_in: CACHE_TTL
+    )
+    @cache.write(cache_key, sealed, expires_in: CACHE_TTL)
+  end
+
+  def read_cached(cache_key)
+    sealed = @cache.read(cache_key)
+    return unless sealed.is_a?(String)
+
+    streams = ApplicationToken.verify(sealed, purpose: CACHE_PURPOSE).fetch("streams")
+    ServiceResult.success(streams.map { |stream| StreamCandidate.from(stream) })
+  rescue ApplicationToken::Invalid, KeyError, ArgumentError
+    nil
+  end
 
   def cache_key_for(imdb_id, type, season, episode)
     language_key = Array(@user.stream_language_priority).join(",")
@@ -36,7 +59,7 @@ class AvailableStreamsService
     credential_key = Digest::SHA256.hexdigest(
       [ @user.effective_debrid_service, @user.effective_realdebrid_api_key.to_s, @user.effective_torbox_api_key.to_s ].join(":")
     )[0, 12]
-    "streams/v4/#{@user.cache_key_with_version}/#{credential_key}/#{imdb_id}/#{type}/#{season}/#{episode}/#{language_key}"
+    "streams/v5/#{@user.cache_key_with_version}/#{credential_key}/#{imdb_id}/#{type}/#{season}/#{episode}/#{language_key}"
   end
 
   def fetch_streams(imdb_id, type, season, episode, title)

@@ -2,6 +2,7 @@
 
 class HlsController < ApplicationController
   include ResolvedSourceAccess
+  include PlaybackRequestParams
 
   # The start/stop endpoints require an authenticated user (they
   # access current_user and the RealDebrid API key).  The playlist
@@ -14,7 +15,7 @@ class HlsController < ApplicationController
   before_action :authenticate_user!, only: %i[start stop]
 
   # POST /hls/start
-  # Params: url, start_seconds, audio_stream, subtitle_stream
+  # Params: source (signed token), start_seconds, audio_stream, subtitle_stream
   # Returns: { session_id: "...", playlist_url: "/hls/<id>/playlist.m3u8" }
   def start
     source = resolved_source
@@ -25,14 +26,14 @@ class HlsController < ApplicationController
       user_id: current_user.id,
       input_url: source.url,
       headers: headers,
-      start_seconds: params[:start_seconds].to_f,
+      start_seconds: normalized_start_seconds(params[:start_seconds]),
       audio_stream: params[:audio_stream],
       subtitle_stream: params[:subtitle_stream],
       default_language: current_user.default_stream_language,
       preferred_languages: current_user.preferred_stream_languages,
       quality: params[:quality]
     )
-    playback_id = params[:playback_id].to_s.gsub(/[^a-zA-Z0-9_-]/, "").first(80).presence || "unknown"
+    playback_id = normalized_playback_id(params[:playback_id])
     Rails.logger.info("[HLS] playback_id=#{playback_id} session_id=#{session.session_id} started")
 
     render json: {
@@ -42,8 +43,9 @@ class HlsController < ApplicationController
   rescue ResolvedSource::Invalid
     render json: { error: "Invalid stream source" }, status: :bad_request
   rescue Media::Transcoder::TranscodeError => e
+    # The detail (ffmpeg stderr) stays in the log: it can name the source.
     Rails.logger.error("[HLS] Failed to start: #{e.message}")
-    render json: { error: e.message }, status: :bad_gateway
+    render json: { error: "Unable to start stream" }, status: :bad_gateway
   end
 
   # GET /hls/:id/playlist.m3u8
@@ -126,8 +128,9 @@ class HlsController < ApplicationController
   end
 
   # POST /hls/:id/stop
+  # Scoped to the owner, so stopping never depends on the id staying secret.
   def stop
-    HlsSessionManager.stop(params[:id])
+    HlsSessionManager.stop(params[:id]) if HlsSession.exists?(session_id: params[:id].to_s, user_id: current_user.id)
     head :ok
   end
 end

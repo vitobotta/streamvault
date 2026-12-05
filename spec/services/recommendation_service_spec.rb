@@ -71,13 +71,16 @@ RSpec.describe RecommendationService, type: :service do
     expect(calls).to include([ "tt0903747", 5 ])
   end
 
-  it "contains provider failures and caches an empty result" do
+  it "contains provider failures without caching them as an empty answer" do
     ENV["TMDB_READ_ACCESS_TOKEN"] = "test_token"
     create(:playback_progress, user: user, imdb_id: "tt1375666")
     allow_any_instance_of(TmdbService).to receive(:recommendations_for_imdb_id)
       .and_raise(StandardError, "boom")
+    allow(RefreshRecommendationsJob).to receive(:enqueue_debounced)
 
-    expect(described_class.refresh(user).data).to be_empty
+    expect(described_class.refresh(user)).to be_failure
+    # Nothing was cached, so the row is empty for now and a refresh is queued.
     expect(described_class.for(user).data).to be_empty
+    expect(RefreshRecommendationsJob).to have_received(:enqueue_debounced).with(user.id)
   end
 end

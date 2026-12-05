@@ -4,13 +4,9 @@ class WatchHistoryController < ApplicationController
   before_action :authenticate_user!
 
   def index
-    @pagination = PageSlice.from_relation(
-      current_user.playback_progresses.recently_watched,
-      page: params.fetch(:page, 1),
-      per_page: params.fetch(:per_page, 25)
-    )
     # Child accounts only ever see titles within their rating limit.
-    @entries = parental_content_policy.filter(@pagination.items)
+    @pagination = visible_page(current_user.playback_progresses.recently_watched)
+    @entries = @pagination.items.to_a
   end
 
   def destroy

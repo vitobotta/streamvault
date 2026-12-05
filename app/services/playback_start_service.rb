@@ -14,6 +14,10 @@ class PlaybackStartService
 
   def start(imdb_id:, type:, season: nil, episode: nil, title: nil, poster_url: nil, requested_duration: nil, selection: {})
     content_ref = ContentRef.new(imdb_id: imdb_id, type: type, season: season, episode: episode)
+    # Providers list streams per episode. A series id on its own would be
+    # sent to them as a film lookup and answer with nothing, or the wrong file.
+    return ServiceResult.failure("Choose an episode to play.") if content_ref.show? && !content_ref.episode?
+
     restricted = reject_restricted_content(content_ref)
     return restricted if restricted
 
@@ -36,7 +40,7 @@ class PlaybackStartService
         content_ref: content_ref,
         title: canonical_title(content_ref, title),
         poster_url: poster_url,
-        resume_at: progress_entry&.progress_seconds,
+        resume_at: resume_position(progress_entry),
         duration: duration
       )
     )
@@ -69,18 +73,6 @@ class PlaybackStartService
     )
   rescue ArgumentError => e
     ServiceResult.failure(e.message)
-  end
-
-  def known_duration(imdb_id:, type:, season: nil, episode: nil, requested_duration: nil, metadata_fallback: true)
-    requested = normalized_duration_seconds(requested_duration)
-    return requested if requested.positive?
-
-    progress_entry = find_progress_entry(imdb_id, type, season, episode)
-    saved = normalized_duration_seconds(progress_entry&.duration_seconds)
-    return saved if saved.positive?
-    return 0 unless metadata_fallback
-
-    metadata_duration_seconds(imdb_id, type, season, episode)
   end
 
   private
@@ -136,7 +128,8 @@ class PlaybackStartService
         filename: selection[:filename],
         raw_size: selection[:raw_size],
         video_codec: selection[:video_codec],
-        compatibility_score: selection[:compatibility_score]
+        compatibility_score: selection[:compatibility_score],
+        provider: selection[:provider]
       )
       @streaming_service.resolve(candidate, content_ref: content_ref, duration: selection[:duration])
     else
@@ -158,6 +151,15 @@ class PlaybackStartService
       duration: normalized_duration_seconds(duration),
       direct_play_hint: stream[:direct_play_hint]
     )
+  end
+
+  # A finished title plays from the start. Its saved position is the end of
+  # the file (exactly the end after "mark watched"), so resuming there opened
+  # the player on the last frame.
+  def resume_position(progress_entry)
+    return nil unless progress_entry
+
+    progress_entry.watched? ? 0 : progress_entry.progress_seconds
   end
 
   def find_progress_entry(imdb_id, type, season, episode)

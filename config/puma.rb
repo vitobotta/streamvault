@@ -19,14 +19,20 @@
 # Global VM Lock (GVL) it has diminishing returns and will degrade the
 # response time (latency) of the application.
 #
-# The default is set to 3 threads as it's deemed a decent compromise between
-# throughput and latency for the average Rails application.
+# This app is not the average Rails application: every transcode and
+# direct-play response holds its thread for as long as the viewer watches,
+# and segment waits and subtitle extraction block for seconds. Those threads
+# sleep on IO, so the pool is sized for a household watching at once with
+# room left for page loads and progress saves. With the generated default of
+# 3, three viewers stalled every other request.
 #
-# Any libraries that use a connection pool or another resource pool should
-# be configured to provide at least as many connections as the number of
-# threads. This includes Active Record's `pool` parameter in `database.yml`.
-threads_count = ENV.fetch("RAILS_MAX_THREADS", 3)
+# The database pool follows this number (see DB_POOL in config/database.yml).
+threads_count = Integer(ENV.fetch("RAILS_MAX_THREADS", 12))
 threads threads_count, threads_count
+
+# With WEB_CONCURRENCY set, load the app in the master process so the
+# after_booted hook below can reach it. Ignored in single mode.
+preload_app!
 
 # Specifies the `port` that Puma will listen on to receive requests; default is 3000.
 port ENV.fetch("PORT", 3000)

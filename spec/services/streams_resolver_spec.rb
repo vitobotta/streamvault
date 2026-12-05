@@ -147,6 +147,21 @@ RSpec.describe Streams::Resolver do
     expect(result.data[:source].url).to end_with("/working.mp4")
   end
 
+  it "does not mistake a real release for a placeholder because of a word in its name" do
+    candidate = StreamCandidate.new(
+      title: "Downloading Nancy 2008 1080p",
+      resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/nancy/null/0/Downloading.Nancy.2008.mkv"
+    )
+    allow(available_streams).to receive(:call).and_return(ServiceResult.success([ candidate ]))
+    stub_request(:get, candidate.resolve_url)
+      .to_return(status: 302, headers: { "Location" => "https://download.real-debrid.com/d/file/Downloading.Nancy.2008.mkv" })
+
+    result = resolver.start(content_ref)
+
+    expect(result).to be_success
+    expect(result.data[:source].url).to end_with("/Downloading.Nancy.2008.mkv")
+  end
+
   it "accepts a configured HTTP Comet intermediary with a RealDebrid destination" do
     ENV["STREAM_PROVIDER"] = "auto"
     ENV["COMET_URL"] = "http://comet.test:8000"
