@@ -147,8 +147,11 @@
       <div data-video-player-target="seekHandle" class="absolute w-3 h-3 bg-white rounded-full shadow opacity-0 group-hover:opacity-100 transition-opacity" style="left: 0%; top: 50%; transform: translate(-50%, -50%)"></div>
     </div>
 
-    <%# Controls row %>
-    <div class="flex items-center gap-3 text-white text-sm">
+    <%# Controls row. Two groups, so a portrait phone gets two full rows
+        (transport and time, then settings) instead of one row whose last
+        controls are squeezed or pushed off the right edge. %>
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-white text-sm">
+     <div class="flex min-w-0 items-center gap-1.5 sm:gap-3">
       <%# Skip back 10s %>
       <button type="button" data-action="click->video-player#seekBy" data-seek-offset="-10"
               class="relative flex h-9 w-9 shrink-0 items-center justify-center text-white transition-colors hover:text-iris-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
@@ -178,12 +181,12 @@
       </button>
 
       <%# Time display %>
-      <span data-video-player-target="currentTime" class="tabular-nums"><%= player_time(@resume_at) %></span>
+      <span data-video-player-target="currentTime" class="whitespace-nowrap tabular-nums"><%= player_time(@resume_at) %></span>
       <span class="text-white/40">/</span>
-      <span data-video-player-target="durationDisplay" class="text-white/60 tabular-nums"><%= @duration.to_f.positive? ? player_time(@duration) : "--:--" %></span>
+      <span data-video-player-target="durationDisplay" class="whitespace-nowrap text-white/60 tabular-nums"><%= @duration.to_f.positive? ? player_time(@duration) : "--:--" %></span>
+     </div>
 
-      <div class="flex-1"></div>
-
+     <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-3">
       <%# Playback speed %>
       <div data-video-player-target="speedControls" class="relative">
         <button type="button" data-action="click->video-player#toggleSpeedMenu"
@@ -208,7 +211,7 @@
       </div>
 
       <%# Volume %>
-      <button data-action="click->video-player#toggleMute" data-video-player-target="muteButton" class="flex h-10 w-10 items-center justify-center hover:text-iris-400 transition-colors" aria-label="Mute">
+      <button data-action="click->video-player#toggleMute" data-video-player-target="muteButton" class="flex h-10 w-10 shrink-0 items-center justify-center hover:text-iris-400 transition-colors" aria-label="Mute">
         <svg data-video-player-target="volumeIcon" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
         <svg data-video-player-target="muteIcon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
       </button>
@@ -264,7 +267,7 @@
       <button type="button"
               data-action="click->video-player#togglePictureInPicture"
               data-video-player-target="pipButton"
-              class="hidden flex h-10 w-10 items-center justify-center hover:text-iris-400 transition-colors"
+              class="hidden flex h-10 w-10 shrink-0 items-center justify-center hover:text-iris-400 transition-colors"
               aria-label="Picture in picture"
               aria-pressed="false"
               title="Picture in picture">
@@ -272,16 +275,17 @@
       </button>
 
       <%# Fullscreen %>
-      <button type="button" data-action="click->video-player#toggleFullscreen" class="flex h-10 w-10 items-center justify-center hover:text-iris-400 transition-colors" aria-label="Fullscreen">
+      <button type="button" data-action="click->video-player#toggleFullscreen" class="flex h-10 w-10 shrink-0 items-center justify-center hover:text-iris-400 transition-colors" aria-label="Fullscreen">
         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
       </button>
+     </div>
     </div>
   </div>
 
   <%# Transient notice for a picture-in-picture failure the user cannot see any other way %>
   <div data-video-player-target="pipNotice" role="status" aria-live="polite"
        class="hidden absolute left-1/2 z-30 -translate-x-1/2 rounded-lg bg-black/80 px-4 py-2 text-center text-sm text-white"
-       style="bottom: calc(env(safe-area-inset-bottom, 0px) + 6rem); max-width: 20rem;"></div>
+       style="bottom: calc(env(safe-area-inset-bottom, 0px) + 8.5rem); max-width: 20rem;"></div>
 
   <%# Loading overlay (shown while ffmpeg restarts after a seek, subtitles catch up, or the stream buffers). bg-black/80 so the spinner is visible — with MSE, when the buffer runs dry Chrome shows black, not a frozen frame, so a transparent overlay would be invisible. %>
   <div data-video-player-target="seekingOverlay" role="status" aria-live="polite" class="hidden absolute inset-0 flex items-center justify-center bg-black/80 z-20">
