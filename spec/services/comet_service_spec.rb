@@ -196,13 +196,6 @@ RSpec.describe CometService do
     end
   end
 
-  describe ".resolve_base_url" do
-    it "returns the configured COMET_URL" do
-      ENV["COMET_URL"] = "http://my-comet:8000"
-      expect(described_class.resolve_base_url).to eq("http://my-comet:8000")
-    end
-  end
-
   # Regression coverage for the padded-base64 fix. Comet's config-path parser
   # rejects unpadded base64 and silently serves a placeholder stream, so the
   # config segment must be standard padded base64 (length divisible by 4).

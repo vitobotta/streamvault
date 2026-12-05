@@ -2,6 +2,27 @@ require "rails_helper"
 
 # Request-level guarantees added by the security review that do not belong
 # to one feature spec.
+RSpec.describe "Resume entry point", type: :request do
+  let(:user) { create(:user, :with_realdebrid_key) }
+
+  before { sign_in user }
+
+  it "refuses an id that is not an IMDb id before any catalogue lookup" do
+    get resume_streaming_index_path(type: "show", imdb_id: "tt1/../../catalog/movie/top")
+
+    expect(response).to redirect_to(root_path)
+    expect(flash[:alert]).to eq("Invalid content ID.")
+    expect(a_request(:get, /cinemeta/)).not_to have_been_made
+  end
+
+  it "refuses a content type it does not know" do
+    get resume_streaming_index_path(type: "series/../x", imdb_id: "tt0903747")
+
+    expect(response).to redirect_to(root_path)
+    expect(flash[:alert]).to eq("Invalid content type.")
+  end
+end
+
 RSpec.describe "Playback hardening", type: :request do
   let(:user) { create(:user, realdebrid_api_key: "test_key") }
   let(:media_url) { "https://download.real-debrid.com/d/file123/video.mp4" }

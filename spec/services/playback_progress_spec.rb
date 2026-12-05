@@ -146,14 +146,14 @@ RSpec.describe Playback::EpisodeSequence do
   it "crosses season boundaries in catalog order" do
     current = ContentRef.new(imdb_id: "tt0903747", type: "show", season: 1, episode: 2)
 
-    expect(sequence.next_after(current).data.to_h).to include(season: 2, episode: 1)
+    expect(sequence.next_episode_after(current).data.content_ref.to_h).to include(season: 2, episode: 1)
     expect(catalog).to have_received(:metadata).with("tt0903747", "show", include_ratings: false)
   end
 
   it "reports series completion at the finale" do
     finale = ContentRef.new(imdb_id: "tt0903747", type: "show", season: 2, episode: 1)
 
-    expect(sequence.next_after(finale).error_code).to eq(:series_complete)
+    expect(sequence.next_episode_after(finale).error_code).to eq(:series_complete)
   end
 end
 

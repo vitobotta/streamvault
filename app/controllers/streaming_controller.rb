@@ -107,6 +107,8 @@ class StreamingController < ApplicationController
       redirect_back fallback_location: root_path, alert: (type == "show" ? "Show not found" : "Content not found")
       return
     end
+    # Both values end up in a catalogue URL path, like the ones `create` checks.
+    return if reject_invalid_imdb_id!(imdb_id) || reject_invalid_content_type!(type)
 
     target_result = PlaybackResumeService.new(current_user).call(imdb_id: imdb_id, type: type)
     unless target_result.success?

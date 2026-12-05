@@ -17,14 +17,6 @@ module Playback
       @logger = logger
     end
 
-    # Backwards-compatible shape: success carries the next ContentRef.
-    def next_after(content_ref)
-      result = next_episode_after(content_ref)
-      return result if result.failure?
-
-      ServiceResult.success(result.data.content_ref)
-    end
-
     # Success carries a Next struct, so auto-advance can hand the player the
     # correct episode title instead of inheriting the previous episode's.
     def next_episode_after(content_ref)

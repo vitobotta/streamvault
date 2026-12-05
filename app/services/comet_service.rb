@@ -76,12 +76,6 @@ class CometService
     ServiceResult.failure("An unexpected error occurred")
   end
 
-  # The base URL for resolve-URL origin validation.  Comet's playback
-  # endpoints live on the same host as the stream listing.
-  def self.resolve_base_url
-    comet_url
-  end
-
   private
 
   def build_stream_path(imdb_id, type, season: nil, episode: nil)

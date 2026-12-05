@@ -35,15 +35,6 @@ module Playback
       total_episodes.positive? && watched_episodes == total_episodes
     end
 
-    def summary
-      {
-        watched: watched_episodes,
-        total: total_episodes,
-        percentage: percentage,
-        complete: complete?
-      }
-    end
-
     private
 
     def key(episode)
