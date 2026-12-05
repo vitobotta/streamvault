@@ -316,7 +316,19 @@ export default class extends Controller {
     // saved (navigatingAway flag prevents a duplicate save).
     this.beforeUnloadHandler = () => { if (!this.navigatingAway) this.saveProgressSync() }
     window.addEventListener("beforeunload", this.beforeUnloadHandler)
-
+    // Safari on iOS does not reliably fire beforeunload, and an HLS session
+    // has no connection whose drop would end it: without this its ffmpeg
+    // keeps running until the server's idle sweep.
+    this.pageHideHandler = () => {
+      if (!this.navigatingAway) this.saveProgressSync()
+      void this.stopHlsSession()
+    }
+    window.addEventListener("pagehide", this.pageHideHandler)
+    // A page restored from the back/forward cache comes back with its stream
+    // already torn down by navigateBack or the pagehide handler. Start over
+    // rather than present a player that can never play.
+    this.pageShowHandler = (event) => { if (event.persisted) window.location.reload() }
+    window.addEventListener("pageshow", this.pageShowHandler)
   }
 
   disconnect() {
@@ -366,6 +378,8 @@ export default class extends Controller {
     this.videoTarget.removeEventListener("ended", this.videoEndedHandler)
     this.videoTarget.removeEventListener("error", this.videoErrorHandler)
     window.removeEventListener("beforeunload", this.beforeUnloadHandler)
+    window.removeEventListener("pagehide", this.pageHideHandler)
+    window.removeEventListener("pageshow", this.pageShowHandler)
     this.removeTextSubtitleTrack()
     if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
     this.bufferQueue = []
@@ -558,12 +572,16 @@ export default class extends Controller {
 
     // Keep an already-primed source alive. Reassigning it would discard the
     // MP4 index Chromium downloaded in parallel with the track probe.
+    // A primed source that already failed did so while direct play was not
+    // active, so onVideoError ignored it. Load it again and let the normal
+    // error path choose a fallback.
     this.videoTarget.autoplay = false
-    if (this.primedDirectPlayUrl === directUrl && this.videoTarget.readyState >= 1) {
+    const primed = this.primedDirectPlayUrl === directUrl && !this.videoTarget.error
+    if (primed && this.videoTarget.readyState >= 1) {
       seekAndPlay()
     } else {
       if (this.startSecondsValue > 0) this.onDirectPlayMetadata(seekAndPlay)
-      if (this.primedDirectPlayUrl !== directUrl) this.videoTarget.src = directUrl
+      if (!primed) this.videoTarget.src = directUrl
       if (this.startSecondsValue <= 0) play()
     }
     this.primedDirectPlayUrl = null
@@ -3334,10 +3352,11 @@ export default class extends Controller {
 
   toggleFullscreen() {
     // Standard Fullscreen API — works on desktop and Android.
+    // Both calls return a promise that rejects when fullscreen is denied.
     if (document.fullscreenElement) {
-      document.exitFullscreen()
+      document.exitFullscreen()?.catch?.(() => {})
     } else if (this.element.requestFullscreen) {
-      this.element.requestFullscreen()
+      this.element.requestFullscreen()?.catch?.(() => {})
     } else {
       // iOS Safari (including PWA standalone mode) doesn't support
       // the Fullscreen API on arbitrary elements.  Use the video

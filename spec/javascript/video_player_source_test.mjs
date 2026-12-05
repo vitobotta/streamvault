@@ -106,6 +106,115 @@ test("clearing cues cancels stale loads and invalidates the remembered window", 
   assert.equal(player.subtitleCues.length, 0)
 })
 
+test("a backward seek keeps the cues it requested while the old session is still installed", () => {
+  const player = new VideoPlayerController()
+  // HLS and remux keep the previous offset until the new source is installed,
+  // so the playhead still reads 50:00 when the 16:40 window answers.
+  player.videoTarget = { currentTime: 0 }
+  player.startSecondsValue = 3000
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hasSubtitleOverlayTarget = false
+  player.subtitleRetryAfter = 0
+  player.subtitleCues = []
+
+  player.applySubtitleResponse({
+    ok: true, status: 200, text: "WEBVTT\n\n16:40.000 --> 16:42.000\nEarlier scene\n"
+  }, 998)
+  assert.deepEqual(player.subtitleCues.map((cue) => [cue.start, cue.end, cue.text]), [[1000, 1002, "Earlier scene"]])
+
+  // An empty follow-up window must not prune them against the old playhead either.
+  player.applySubtitleResponse({ ok: true, status: 204, text: "" }, 1003)
+  assert.equal(player.subtitleCues.length, 1)
+})
+
+test("cues well behind both the playhead and the requested window are still pruned", () => {
+  const player = new VideoPlayerController()
+  player.videoTarget = { currentTime: 20 }
+  player.startSecondsValue = 1000
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hasSubtitleOverlayTarget = false
+  player.subtitleRetryAfter = 0
+  player.subtitleCues = [{ start: 1000, end: 1002, text: "Old" }]
+
+  player.applySubtitleResponse({
+    ok: true, status: 200, text: "WEBVTT\n\n17:05.000 --> 17:07.000\nCurrent\n"
+  }, 1018)
+
+  assert.deepEqual(player.subtitleCues.map((cue) => cue.text), ["Current"])
+})
+
+test("a window requested ahead of the playhead does not prune the cue on screen", () => {
+  const player = new VideoPlayerController()
+  player.videoTarget = { currentTime: 5 }
+  player.startSecondsValue = 1000
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hasSubtitleOverlayTarget = false
+  player.subtitleRetryAfter = 0
+  player.subtitleCues = [{ start: 1003, end: 1006, text: "On screen" }]
+
+  player.applySubtitleResponse({
+    ok: true, status: 200, text: "WEBVTT\n\n17:05.000 --> 17:07.000\nNext window\n"
+  }, 1018)
+
+  assert.deepEqual(player.subtitleCues.map((cue) => cue.text), ["On screen", "Next window"])
+})
+
+for (const readyState of [0, 1]) {
+  test(`a primed direct source that already failed is loaded again (readyState ${readyState})`, () => {
+    const player = new VideoPlayerController()
+    const assignments = []
+    player.playbackId = "playback-1"
+    player.directStreamUrlValue = "/direct_stream?url=movie.mp4"
+    player.startSecondsValue = 0
+    player.mediaSource = null
+    player.fetchController = null
+    const directUrl = player.urlWithPlaybackId(player.directStreamUrlValue)
+    let src = directUrl
+    player.primedDirectPlayUrl = directUrl
+    player.videoTarget = {
+      autoplay: true, readyState, error: { code: 4, message: "" },
+      get src() { return src },
+      set src(value) { assignments.push(value); src = value },
+      addEventListener: () => {},
+      play: () => Promise.resolve()
+    }
+
+    player.startDirectPlay()
+
+    // The failure happened before direct play was active, so nothing handled
+    // it: only a fresh load can reach the fallback in onVideoError.
+    assert.deepEqual(assignments, [directUrl])
+    assert.equal(player.directPlayActive, true)
+  })
+}
+
+test("a healthy primed direct source is kept without a second load", () => {
+  const player = new VideoPlayerController()
+  const assignments = []
+  player.playbackId = "playback-1"
+  player.directStreamUrlValue = "/direct_stream?url=movie.mp4"
+  player.startSecondsValue = 0
+  player.mediaSource = null
+  player.fetchController = null
+  const directUrl = player.urlWithPlaybackId(player.directStreamUrlValue)
+  let src = directUrl
+  player.primedDirectPlayUrl = directUrl
+  player.videoTarget = {
+    autoplay: true, readyState: 1, error: null,
+    get src() { return src },
+    set src(value) { assignments.push(value); src = value },
+    addEventListener: () => {},
+    play: () => Promise.resolve()
+  }
+
+  player.startDirectPlay()
+
+  assert.deepEqual(assignments, [])
+})
+
 test("HLS receives selected audio and bitmap subtitle tracks but not text overlays", () => {
   const player = new VideoPlayerController()
   player.selectedAudioStream = "2"

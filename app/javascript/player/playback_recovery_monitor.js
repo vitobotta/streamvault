@@ -177,7 +177,7 @@ export class PlaybackRecoveryMonitor {
       player.reconnectDirectPlay()
       return
     }
-    player.reconnectFromCurrentPosition()
+    player.reconnectFromCurrentPosition()?.catch?.((error) => console.warn("Stream reconnect failed:", error))
   }
 
   handleHlsStall(eventType = "hls_stall") {

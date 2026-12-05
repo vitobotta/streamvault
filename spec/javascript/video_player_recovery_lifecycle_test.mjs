@@ -508,6 +508,23 @@ for (const reset of ["hide", "seek", "buffering"]) {
   })
 }
 
+test("a reconnect that throws does not surface as an unhandled rejection", async (t) => {
+  const { player } = fixture(t, "mse")
+  const unhandled = []
+  const record = (reason) => { unhandled.push(reason) }
+  process.on("unhandledRejection", record)
+  t.after(() => process.off("unhandledRejection", record))
+  let reconnects = 0
+  player.reportStall = () => {}
+  player.reconnectFromCurrentPosition = async () => { reconnects += 1; throw new Error("Fixture failure") }
+
+  player.handleStreamStall("stall")
+  await flushMicrotasks()
+
+  assert.equal(reconnects, 1)
+  assert.deepEqual(unhandled, [])
+})
+
 test("setting a retry handler replaces the one before it", (t) => {
   const { player, overlay } = fixture(t)
   const retries = []
