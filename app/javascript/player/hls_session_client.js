@@ -20,10 +20,16 @@ export class HlsSessionClient {
 
     try {
       const data = await this.startSession(source, this.player.startSecondsValue)
-      if (!data) return
+      if (!data) {
+        this.showStartupFailure()
+        return
+      }
 
       this.player.hlsSessionId = data.session_id
       if (!await this.player.waitForPlaylist(data.playlist_url)) {
+        // A session that was stopped or replaced while it was polled did
+        // not fail: whatever replaced it owns the element now.
+        if (this.player.hlsSessionId !== data.session_id) return
         console.warn("HLS: playlist not ready or ffmpeg failed")
         this.showStartupFailure()
         return
@@ -35,6 +41,7 @@ export class HlsSessionClient {
       void this.player.requestPlayback()
     } catch (error) {
       console.warn("HLS: start error", error)
+      this.showStartupFailure()
     }
   }
 
@@ -43,10 +50,14 @@ export class HlsSessionClient {
     const pollInterval = 200
     const minSegments = 2
     const fallbackAttempts = 100
+    const sessionId = this.player.hlsSessionId
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      // A stopped or replaced session never produces this playlist.
+      if (this.player.hlsSessionId !== sessionId) return false
       try {
         const response = await this.fetcher(playlistUrl)
+        if (response.status === 404) return false
         if (response.status === 424) {
           try {
             const body = await response.json()
@@ -71,6 +82,7 @@ export class HlsSessionClient {
   }
 
   async restart(startSeconds) {
+    this.clearSeekTimeout()
     this.player.videoTarget.pause()
     this.player.clearSubtitleCues()
     this.player.reloadTextSubtitlesAt(startSeconds)
@@ -79,21 +91,22 @@ export class HlsSessionClient {
     const source = this.player.sourceToken()
     if (!source) {
       console.warn("HLS seek: no direct URL available")
-      this.finishSeek()
+      this.failSeek(startSeconds)
       return
     }
 
     try {
       const data = await this.startSession(source, startSeconds)
       if (!data) {
-        this.finishSeek()
+        this.failSeek(startSeconds)
         return
       }
 
       this.player.hlsSessionId = data.session_id
       if (!await this.player.waitForPlaylist(data.playlist_url)) {
+        if (this.player.hlsSessionId !== data.session_id) return
         console.warn("HLS seek: playlist not ready or ffmpeg failed")
-        this.finishSeek()
+        this.failSeek(startSeconds)
         return
       }
 
@@ -109,16 +122,18 @@ export class HlsSessionClient {
         this.player.videoTarget.removeEventListener("playing", onPlaying)
       }
       this.player.videoTarget.addEventListener("playing", onPlaying, { once: true })
-      setTimeout(() => {
+      this.seekTimeoutId = setTimeout(() => {
+        this.seekTimeoutId = null
         if (this.player.isSeeking) this.finishSeek()
       }, 30000)
     } catch (error) {
       console.warn("HLS seek: error", error)
-      this.finishSeek()
+      this.failSeek(startSeconds)
     }
   }
 
   async stop() {
+    this.clearSeekTimeout()
     if (!this.player.hlsSessionId) return
 
     const sessionId = this.player.hlsSessionId
@@ -162,8 +177,31 @@ export class HlsSessionClient {
   }
 
   finishSeek() {
+    this.clearSeekTimeout()
     this.player.isSeeking = false
     this.player.hideSeekingOverlay()
+  }
+
+  // The previous session is already stopped when a restart fails, so the
+  // element has nothing to play. Say so and offer the same restart again
+  // instead of hiding the overlay over a dead element.
+  failSeek(startSeconds) {
+    this.clearSeekTimeout()
+    const targetSeconds = this.player.pendingSeekSeconds ?? startSeconds
+    this.player.isSeeking = false
+    this.player.pendingSeekSeconds = null
+    this.player.showSeekingOverlay("Stream error. Tap to retry.", { force: true })
+    this.player.setOverlayRetry(() => {
+      this.player.isSeeking = true
+      this.player.showSeekingOverlay("Seeking...")
+      this.restart(targetSeconds)
+    })
+  }
+
+  // The fallback timer of one seek must not release the overlay of the next.
+  clearSeekTimeout() {
+    clearTimeout(this.seekTimeoutId)
+    this.seekTimeoutId = null
   }
 
   showStartupFailure() {

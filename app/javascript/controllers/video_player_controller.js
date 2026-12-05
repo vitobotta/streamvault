@@ -331,6 +331,7 @@ export default class extends Controller {
     this.clearStartupOverlayTimer()
     this.clearPlayPrompt()
     this.clearSuppressSeekClickTimer()
+    this.clearOverlayRetry()
     this.clearStallWatchdog()
     clearTimeout(this.bufferingOverlayTimer)
     clearTimeout(this.quotaRetryTimer)
@@ -1761,6 +1762,10 @@ export default class extends Controller {
     // overlay is already shown by handleStreamStall and stays visible.
     if (savedAttempts >= 2) {
       await this.#sleep(2000)
+      // A seek, a resumed stream or leaving the page during the backoff
+      // owns playback now; this reconnect would overwrite it with the
+      // position from before the wait.
+      if (this.playbackDisconnected || this.navigatingAway || !this.streamRecoveryActive) return
     }
 
     // Don't show the "Seeking..." overlay for automatic recovery —
@@ -2399,10 +2404,8 @@ export default class extends Controller {
     })
 
     if (this.isHls()) {
-      this.showSeekingOverlay("Stream error — tap to retry")
-      const overlay = this.seekingOverlayTarget
-      const onRetry = () => {
-        overlay.removeEventListener("click", onRetry)
+      this.showSeekingOverlay("Stream error. Tap to retry.", { force: true })
+      this.setOverlayRetry(() => {
         this.hideSeekingOverlay()
         if (this.hlsSessionId) {
           video.load()
@@ -2410,8 +2413,7 @@ export default class extends Controller {
         } else {
           this.startHlsPlayback()
         }
-      }
-      overlay.addEventListener("click", onRetry)
+      })
       return
     }
 
@@ -3607,15 +3609,41 @@ export default class extends Controller {
 
   // ── Seeking overlay ───────────────────────────────────────────────
 
-  showSeekingOverlay(message = "Seeking...") {
+  // `force` reveals the overlay outside a seek: a stream error must be shown
+  // whatever state the overlay was left in (hidden, or a click-through
+  // "Buffering..." spinner). `clickThrough` keeps the controls underneath
+  // usable for a message that only gives advice.
+  showSeekingOverlay(message = "Seeking...", { force = false, clickThrough = false } = {}) {
+    this.clearOverlayRetry()
     if (this.hasSeekingOverlayMessageTarget) this.seekingOverlayMessageTarget.textContent = message
-    if (this.isSeeking) {
-      // Seeking/error overlays ARE interactive (e.g. onVideoError
-      // adds a click-to-retry handler). Remove pointer-events-none
-      // that showBufferingOverlay may have set.
-      this.seekingOverlayTarget.classList.remove("pointer-events-none")
+    if (this.isSeeking || force) {
+      if (clickThrough) {
+        this.seekingOverlayTarget.classList.add("pointer-events-none")
+      } else {
+        // Seeking and retry overlays are interactive. Remove the
+        // pointer-events-none that showBufferingOverlay may have set.
+        this.seekingOverlayTarget.classList.remove("pointer-events-none")
+      }
       this.seekingOverlayTarget.classList.remove("hidden")
     }
+  }
+
+  // The overlay carries at most one tap-to-retry handler. Every error event
+  // and recovery limit would otherwise stack another listener, and one tap
+  // during a later seek would fire them all.
+  setOverlayRetry(onRetry) {
+    this.clearOverlayRetry()
+    this.overlayRetryHandler = () => {
+      this.clearOverlayRetry()
+      onRetry()
+    }
+    this.seekingOverlayTarget.addEventListener("click", this.overlayRetryHandler)
+  }
+
+  clearOverlayRetry() {
+    if (!this.overlayRetryHandler) return
+    this.seekingOverlayTarget.removeEventListener("click", this.overlayRetryHandler)
+    this.overlayRetryHandler = null
   }
 
   bufferedRangesDebug() {
@@ -3629,6 +3657,7 @@ export default class extends Controller {
   // Show the overlay with a "Buffering..." message — used when the
   // video element runs out of data mid-playback (not a user seek).
   showBufferingOverlay() {
+    this.clearOverlayRetry()
     if (this.hasSeekingOverlayMessageTarget) this.seekingOverlayMessageTarget.textContent = "Buffering..."
     // pointer-events-none so the user can still seek/click while the
     // buffering spinner is visible — the overlay is visual feedback,
@@ -3646,6 +3675,7 @@ export default class extends Controller {
   }
 
   hideSeekingOverlay() {
+    this.clearOverlayRetry()
     if (this.subtitlePlaybackHoldToken !== null) return
     this.isSeeking = false
     this.seekingOverlayTarget.classList.add("hidden")

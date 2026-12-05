@@ -680,6 +680,79 @@ test("a recovery restarts the session on the small resume cushion", async () => 
   assert.match(player.swappedSrc, /start_seconds=500/)
 })
 
+function backoffPlayer(VideoPlayerController) {
+  const player = new VideoPlayerController()
+  const swaps = []
+  Object.assign(player, {
+    videoTarget: { currentTime: 100, paused: false, readyState: 2 },
+    streamingUrlValue: "/transcode?source=abc&start_seconds=400",
+    element: { dataset: {} },
+    startSecondsValue: 400,
+    hlsSessionId: null,
+    directPlayActive: false,
+    remuxDirectPlay: false,
+    selectedAudioStream: null,
+    selectedSubtitleStream: null,
+    // The second attempt is the first one that backs off.
+    streamRecoveryAttempts: 2,
+    streamRecoveryActive: true,
+    bufferedAheadOfCurrent: () => 0,
+    reportStall() {},
+    showSeekingOverlay() {},
+    clearSubtitleCues() {},
+    reloadTextSubtitlesAt() {},
+    setupMseSource(src) { swaps.push(src) }
+  })
+  return { player, swaps }
+}
+
+test("a seek during the reconnect backoff is not overwritten by the reconnect", async () => {
+  const { VideoPlayerController, advance } = fakeClock()
+  const { player, swaps } = backoffPlayer(VideoPlayerController)
+
+  const reconnect = player.reconnectFromCurrentPosition()
+  assert.deepEqual(swaps, [])
+  player.restartPlaybackAt(900)
+  advance(2000)
+  await reconnect
+
+  assert.equal(swaps.length, 1)
+  assert.match(swaps[0], /start_seconds=900(&|$)/)
+  assert.equal(player.startSecondsValue, 900)
+  assert.equal(player.streamRecoveryAttempts, 0)
+})
+
+for (const state of ["navigatingAway", "playbackDisconnected"]) {
+  test(`the reconnect backoff does not restart a player that is ${state}`, async () => {
+    const { VideoPlayerController, advance } = fakeClock()
+    const { player, swaps } = backoffPlayer(VideoPlayerController)
+
+    const reconnect = player.reconnectFromCurrentPosition()
+    player[state] = true
+    advance(2000)
+    await reconnect
+
+    assert.deepEqual(swaps, [])
+    assert.equal(player.startSecondsValue, 400)
+  })
+}
+
+test("an undisturbed reconnect backoff still restarts at the stall position", async () => {
+  const { VideoPlayerController, advance } = fakeClock()
+  const { player, swaps } = backoffPlayer(VideoPlayerController)
+
+  const reconnect = player.reconnectFromCurrentPosition()
+  advance(1999)
+  await Promise.resolve()
+  assert.deepEqual(swaps, [])
+  advance(1)
+  await reconnect
+
+  assert.equal(swaps.length, 1)
+  assert.match(swaps[0], /start_seconds=500(&|$)/)
+  assert.equal(player.streamRecoveryAttempts, 2)
+})
+
 // ── Read-loop pacing (the burst that made the 45/42 band lie) ────────
 //
 // The 11-05 gate test stubbed bufferedAheadOfCurrent and never drove the

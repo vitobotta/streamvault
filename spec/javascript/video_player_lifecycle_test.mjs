@@ -773,6 +773,15 @@ for (const action of ["disconnect", "stopPlaybackForNavigation", "togglePlay"]) 
   })
 }
 
+test("disconnect removes a pending overlay retry handler", () => {
+  const { player } = connectedFixture()
+  player.showSeekingOverlay("Stream error. Tap to retry.", { force: true })
+  player.setOverlayRetry(() => {})
+  assert.equal(player.seekingOverlayTarget.listeners.has("click"), true)
+  player.disconnect()
+  assert.equal(player.seekingOverlayTarget.listeners.has("click"), false)
+})
+
 test("a native seek retires a waiting callback even when the URL is unchanged", () => {
   const { player, video, fire } = connectedFixture()
   let pauses = 0
