@@ -124,7 +124,8 @@ export default class extends Controller {
       "nextEpisodePrompt", "nextEpisodeButton", "nextEpisodeStatus", "nextEpisodeLabel",
       "introPrompt",
       "titleLabel", "positionLabel", "speedControls", "speedMenu", "speedButtonLabel",
-      "pipButton", "pipNotice", "quality"
+      "pipButton", "pipNotice", "quality",
+      "muteButton", "audioButton", "subtitleButton", "speedButton"
     ]
   }
   static get values() {
@@ -268,7 +269,7 @@ export default class extends Controller {
 
     // Show source info
     this.sourceInfoTarget.classList.remove("hidden")
-    this.sourceUrlTarget.textContent = "Protected RealDebrid source"
+    this.sourceUrlTarget.textContent = "Protected debrid source"
     this.sourceFilenameTarget.textContent = this.filenameValue || "Unknown"
     this.showOverlayUi()
     this.element.addEventListener("mousemove", this.mouseMoveHandler)
@@ -2187,6 +2188,16 @@ export default class extends Controller {
   }
 
   onKeyDown(event) {
+    // Escape closes an open menu from wherever the focus is, and hands the
+    // focus back to the button that opened it.
+    if (event.key === "Escape" && this.trackMenuOpen()) {
+      const trigger = this.openTrackMenuTrigger()
+      event.preventDefault()
+      this.closeTrackMenus()
+      trigger?.focus()
+      return
+    }
+
     if (event.key === " " || event.key === "Spacebar") {
       if (event.repeat || this.isInteractiveElement(event.target)) return
 
@@ -2486,6 +2497,9 @@ export default class extends Controller {
   }
 
   updatePlayIcon() {
+    if (this.hasPlayButtonTarget) {
+      this.playButtonTarget.setAttribute("aria-label", this.videoTarget.paused ? "Play" : "Pause")
+    }
     if (this.videoTarget.paused) {
       this.playIconTarget.classList.remove("hidden")
       this.pauseIconTarget.classList.add("hidden")
@@ -2575,7 +2589,9 @@ export default class extends Controller {
   }
 
   updateVolumeIcon() {
-    if (this.videoTarget.muted || this.videoTarget.volume === 0) {
+    const silent = this.videoTarget.muted || this.videoTarget.volume === 0
+    if (this.hasMuteButtonTarget) this.muteButtonTarget.setAttribute("aria-label", silent ? "Unmute" : "Mute")
+    if (silent) {
       this.volumeIconTarget.classList.add("hidden")
       this.muteIconTarget.classList.remove("hidden")
     } else {
@@ -3038,6 +3054,7 @@ export default class extends Controller {
   toggleTrackMenu(menu, otherMenu) {
     otherMenu?.classList.add("hidden")
     menu.classList.toggle("hidden")
+    this.syncTrackMenuTriggers()
     this.showOverlayUi()
     if (!menu.classList.contains("hidden")) this.clearUiHideTimer()
   }
@@ -3046,7 +3063,27 @@ export default class extends Controller {
     if (this.hasAudioMenuTarget) this.audioMenuTarget.classList.add("hidden")
     if (this.hasSubtitleMenuTarget) this.subtitleMenuTarget.classList.add("hidden")
     if (this.hasSpeedMenuTarget) this.speedMenuTarget.classList.add("hidden")
+    this.syncTrackMenuTriggers()
     this.scheduleUiHide()
+  }
+
+  // Each menu paired with the button that opens it.
+  trackMenuTriggers() {
+    const pairs = []
+    if (this.hasAudioMenuTarget && this.hasAudioButtonTarget) pairs.push([this.audioMenuTarget, this.audioButtonTarget])
+    if (this.hasSubtitleMenuTarget && this.hasSubtitleButtonTarget) pairs.push([this.subtitleMenuTarget, this.subtitleButtonTarget])
+    if (this.hasSpeedMenuTarget && this.hasSpeedButtonTarget) pairs.push([this.speedMenuTarget, this.speedButtonTarget])
+    return pairs
+  }
+
+  syncTrackMenuTriggers() {
+    this.trackMenuTriggers().forEach(([menu, trigger]) => {
+      trigger.setAttribute("aria-expanded", menu.classList.contains("hidden") ? "false" : "true")
+    })
+  }
+
+  openTrackMenuTrigger() {
+    return this.trackMenuTriggers().find(([menu]) => !menu.classList.contains("hidden"))?.[1] || null
   }
 
   trackMenuOpen() {
@@ -3166,7 +3203,7 @@ export default class extends Controller {
 
     if (this.pictureInPictureBlockedByStandaloneMode()) {
       this.reportPictureInPictureDiagnostic("pip_standalone_blocked")
-      this.showPictureInPictureNotice("Picture in picture isn't available in the Home Screen app. Open stream.botta.me in Safari to use it.")
+      this.showPictureInPictureNotice(`Picture in picture isn't available in the Home Screen app. Open ${window.location.host} in Safari to use it.`)
       return
     }
 
@@ -3600,6 +3637,19 @@ export default class extends Controller {
     const percent = Math.max(0, Math.min(1, fraction)) * 100
     this.seekFilledTarget.style.width = `${percent}%`
     this.seekHandleTarget.style.left = `${percent}%`
+    this.updateSeekBarValue(percent / 100)
+  }
+
+  // The bar is exposed as a slider, so assistive technology reads the
+  // position from these attributes rather than from the painted widths.
+  updateSeekBarValue(fraction) {
+    if (!this.hasSeekBarTarget) return
+    const duration = Math.floor(this.effectiveDuration())
+    if (!(duration > 0)) return
+    const seconds = Math.round(fraction * duration)
+    this.seekBarTarget.setAttribute("aria-valuemax", String(duration))
+    this.seekBarTarget.setAttribute("aria-valuenow", String(seconds))
+    this.seekBarTarget.setAttribute("aria-valuetext", `${this.formatTime(seconds)} of ${this.formatTime(duration)}`)
   }
 
   effectiveDuration() {
@@ -3754,6 +3804,9 @@ export default class extends Controller {
 
   toggleSourceInfo() {
     this.sourceDetailsTarget.classList.toggle("hidden")
+    if (this.hasSourceToggleTarget) {
+      this.sourceToggleTarget.setAttribute("aria-expanded", this.sourceDetailsTarget.classList.contains("hidden") ? "false" : "true")
+    }
     this.clearUiHideTimer()
     if (!this.sourceDetailsTarget.classList.contains("hidden")) {
       this.backButtonTarget.style.opacity = "1"

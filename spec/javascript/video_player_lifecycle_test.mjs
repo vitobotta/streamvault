@@ -728,6 +728,39 @@ test("starting playback respects a deliberate user mute", async () => {
   assert.equal(video.muted, true)
 })
 
+test("the mute button label follows the muted state", () => {
+  const { player, video } = fixture()
+  Object.assign(player, { volumeIconTarget: target(), muteIconTarget: target(), muteButtonTarget: target(), hasMuteButtonTarget: true })
+  video.volume = 1
+  video.muted = true
+  player.updateVolumeIcon()
+  assert.equal(player.muteButtonTarget.getAttribute("aria-label"), "Unmute")
+  video.muted = false
+  player.updateVolumeIcon()
+  assert.equal(player.muteButtonTarget.getAttribute("aria-label"), "Mute")
+  video.volume = 0
+  player.updateVolumeIcon()
+  assert.equal(player.muteButtonTarget.getAttribute("aria-label"), "Unmute")
+})
+
+test("the play button label follows the paused state", () => {
+  const { player, video } = fixture()
+  Object.assign(player, { playIconTarget: target(), pauseIconTarget: target(), playButtonTarget: target(), hasPlayButtonTarget: true })
+  video.paused = true
+  player.updatePlayIcon()
+  assert.equal(player.playButtonTarget.getAttribute("aria-label"), "Play")
+  assert.equal(player.pauseIconTarget.classes.has("hidden"), true)
+  video.paused = false
+  player.updatePlayIcon()
+  assert.equal(player.playButtonTarget.getAttribute("aria-label"), "Pause")
+  assert.equal(player.playIconTarget.classes.has("hidden"), true)
+})
+
+test("the stream info names the source without naming a provider", () => {
+  const { player } = connectedFixture()
+  assert.equal(player.sourceUrlTarget.textContent, "Protected debrid source")
+})
+
 test("native unmute updates the volume icon without changing playback", () => {
   const { player, video } = fixture()
   player.volumeIconTarget = target()

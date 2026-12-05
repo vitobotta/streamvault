@@ -233,7 +233,8 @@ test("a webkit switch that does nothing falls through to the standard API", asyn
 })
 
 test("the Home Screen web app explains that picture in picture needs Safari", async () => {
-  const { player, notice, calls } = pipFixture({ standard: true, legacy: true, ios: true, standalone: true })
+  const { context, player, notice, calls } = pipFixture({ standard: true, legacy: true, ios: true, standalone: true })
+  context.window.location.host = "media.example.test:8443"
 
   await player.togglePictureInPicture()
 
@@ -242,7 +243,8 @@ test("the Home Screen web app explains that picture in picture needs Safari", as
   assert.equal(calls.fullscreen, 0)
   assert.equal(notice.classList.contains("hidden"), false)
   assert.match(notice.textContent, /Home Screen app/)
-  assert.match(notice.textContent, /Safari/)
+  // The address to open is this installation's own, whatever it is.
+  assert.match(notice.textContent, /Open media\.example\.test:8443 in Safari/)
 
   clearTimeout(player.pipNoticeTimer)
 })

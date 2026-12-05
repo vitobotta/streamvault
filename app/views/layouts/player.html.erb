@@ -24,5 +24,31 @@
   </head>
   <body class="h-full bg-black overflow-hidden">
     <%= yield %>
+
+    <%# A redirect into the player can carry a flash (for example a next episode
+        that could not be resolved). Top centre keeps it clear of the back
+        button, the stream info and the control bar. Each message is a
+        non-modal dialog so its close button works through the form alone,
+        whether or not the player script is running. An alert stays until it
+        is dismissed. The z-index sits above .player-container. %>
+    <% if alert.present? || notice.present? %>
+      <div style="position: fixed; top: calc(env(safe-area-inset-top, 0px) + 0.75rem); left: 0; right: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 0 4rem; pointer-events: none;">
+        <% { alert: alert, notice: notice }.each do |kind, message| %>
+          <% next if message.blank? %>
+          <dialog open aria-label="<%= kind == :alert ? "Alert" : "Notice" %>"
+                  style="position: static; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; max-width: 28rem; pointer-events: auto;">
+            <div class="flash-<%= kind %>" role="<%= kind == :alert ? "alert" : "status" %>">
+              <p class="min-w-0 flex-1"><%= message %></p>
+              <form method="dialog">
+                <button type="submit" aria-label="Dismiss <%= kind %>"
+                        class="flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60">
+                  <%= icon :x, css: "w-4 h-4" %>
+                </button>
+              </form>
+            </div>
+          </dialog>
+        <% end %>
+      </div>
+    <% end %>
   </body>
 </html>
