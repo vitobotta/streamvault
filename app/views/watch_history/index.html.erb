@@ -51,7 +51,7 @@
 
         <div class="min-w-0 flex-1">
           <% label = entry.episode? ? Playback::EpisodeLabel.split(entry.title) : nil %>
-          <h3 class="text-sm font-medium text-ink-100 truncate"><%= label&.dig(:episode_title) || label&.dig(:show_title) || entry.title %></h3>
+          <h2 class="text-sm font-medium text-ink-100 truncate"><%= label&.dig(:episode_title) || label&.dig(:show_title) || entry.title %></h2>
           <% if label&.dig(:episode_title).present? && label[:show_title].present? %>
             <p class="mt-0.5 truncate text-xs text-ink-400"><%= label[:show_title] %></p>
           <% end %>

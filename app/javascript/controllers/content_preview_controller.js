@@ -13,6 +13,7 @@ const OPEN_DELAY_MS = 450
 const SWITCH_DELAY_MS = 150
 const CLOSE_DELAY_MS = 200
 const SHEET_QUERY = "(hover: none), (max-width: 639px)"
+const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]"
 
 // url -> fragment node. The live node is kept rather than its HTML, because
 // the Library/Wishlist toggles mutate it in place: re-showing it after a
@@ -180,18 +181,50 @@ function hide({ restoreFocus = false } = {}) {
   mode = null
   document.documentElement.classList.remove("content-preview-open")
   if (backdrop) backdrop.hidden = true
+  // Emptying the panel drops a focus that sits inside it to <body>, so a
+  // panel opened from the info button hands focus back however it closes
+  // (pointer leaving, a click elsewhere, a scroll). Focus that already moved
+  // on is left where it is.
+  const focusInPanel = Boolean(panel && document.activeElement && panel.contains(document.activeElement))
   if (panel) {
     panel.hidden = true
     // Detaching the fragment disconnects its toggle controllers; the cached
     // node reconnects with its current state on the next show.
     panel.replaceChildren()
   }
-  if (restoreFocus && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
+  if ((restoreFocus || focusInPanel) && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
   returnFocus = null
 }
 
+function panelFocusables() {
+  return [...panel.querySelectorAll(FOCUSABLE)]
+    .filter((el) => !el.disabled && el.getAttribute("tabindex") !== "-1")
+}
+
+// The sheet is modal (backdrop, aria-modal), so Tab wraps inside it instead
+// of walking into the page behind the backdrop.
+function trapFocus(event) {
+  const items = panelFocusables()
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+
+  let next = null
+  if (!first) next = panel
+  else if (!panel.contains(active)) next = event.shiftKey ? last : first
+  else if (event.shiftKey && active === first) next = last
+  else if (!event.shiftKey && active === last) next = first
+  if (!next) return
+
+  event.preventDefault()
+  next.focus({ preventScroll: true })
+}
+
 function onKeyDown(event) {
-  if (event.key === "Escape" && owner) hide({ restoreFocus: true })
+  if (!owner) return
+
+  if (event.key === "Escape") hide({ restoreFocus: true })
+  else if (event.key === "Tab" && mode === "sheet") trapFocus(event)
 }
 
 function onPointerDown(event) {

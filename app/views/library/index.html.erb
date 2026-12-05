@@ -45,6 +45,7 @@
       <% watched = entry.content_type == "movie" && @movie_watched_map&.dig(entry.imdb_id) %>
       <% watch_path = entry.content_type == "movie" ? content_watched_path(type: "movie", imdb_id: entry.imdb_id) : nil %>
       <%= render "shared/poster_card",
+                 heading: :h2,
                  item: entry,
                  link_path: content_path(type: entry.content_type, imdb_id: entry.imdb_id),
                  preview_path: content_preview_path(type: entry.content_type, imdb_id: entry.imdb_id),

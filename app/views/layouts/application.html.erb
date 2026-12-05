@@ -28,6 +28,10 @@
   </head>
 
   <body class="h-full" data-controller="page-loader">
+    <% if user_signed_in? %>
+      <a href="#main" class="skip-link">Skip to content</a>
+    <% end %>
+
     <%# Page loading overlay - shown during search and content navigation %>
     <div data-page-loader-target="overlay"
          class="hidden fixed inset-0 z-[60] bg-black/85 flex items-center justify-center"
@@ -117,7 +121,7 @@
             </div>
           </header>
 
-          <main class="app-content">
+          <main class="app-content" id="main">
             <% if current_user.child_account? %>
               <div class="notice-bar mb-6">
                 <%= icon :lock, css: "w-4 h-4 shrink-0 text-iris-300" %>
@@ -129,13 +133,16 @@
             <% end %>
 
             <% if notice.present? %>
-              <div class="flash-notice mb-6" data-controller="flash" data-flash-target="message">
+              <div class="flash-notice mb-6" role="status" data-controller="flash">
                 <%= notice %>
               </div>
             <% end %>
             <% if alert.present? %>
-              <div class="flash-alert mb-6" data-controller="flash" data-flash-target="message">
-                <%= alert %>
+              <div class="flash-alert mb-6" role="alert" data-controller="flash" data-flash-persistent-value="true">
+                <p class="min-w-0 flex-1"><%= alert %></p>
+                <button type="button" class="flash-close" data-action="flash#dismiss" aria-label="Dismiss this message">
+                  <%= icon :x %>
+                </button>
               </div>
             <% end %>
 
@@ -162,22 +169,22 @@
 
       <%# Mobile bottom navigation %>
       <nav class="mobile-nav" aria-label="Primary">
-        <%= link_to root_path, class: "mobile-nav__link #{'active' if controller_name == 'home'}" do %>
+        <%= link_to root_path, class: "mobile-nav__link #{'active' if controller_name == 'home'}", "aria-current": (controller_name == "home" ? "page" : nil) do %>
           <%= icon :home %><span>Home</span>
         <% end %>
-        <%= link_to search_index_path, class: "mobile-nav__link #{'active' if controller_name == 'search'}" do %>
+        <%= link_to search_index_path, class: "mobile-nav__link #{'active' if controller_name == 'search'}", "aria-current": (controller_name == "search" ? "page" : nil) do %>
           <%= icon :search %><span>Search</span>
         <% end %>
-        <%= link_to library_index_path, class: "mobile-nav__link #{'active' if controller_name == 'library'}" do %>
+        <%= link_to library_index_path, class: "mobile-nav__link #{'active' if controller_name == 'library'}", "aria-current": (controller_name == "library" ? "page" : nil) do %>
           <%= icon :library %><span>Library</span>
         <% end %>
-        <%= link_to wishlist_index_path, class: "mobile-nav__link #{'active' if controller_name == 'wishlist'}" do %>
+        <%= link_to wishlist_index_path, class: "mobile-nav__link #{'active' if controller_name == 'wishlist'}", "aria-current": (controller_name == "wishlist" ? "page" : nil) do %>
           <%= icon :wishlist %><span>Wishlist</span>
         <% end %>
-        <%= link_to playlists_path, class: "mobile-nav__link #{'active' if controller_name == 'playlists'}" do %>
+        <%= link_to playlists_path, class: "mobile-nav__link #{'active' if controller_name == 'playlists'}", "aria-current": (controller_name == "playlists" ? "page" : nil) do %>
           <%= icon :playlist %><span>Playlists</span>
         <% end %>
-        <%= link_to watch_history_index_path, class: "mobile-nav__link #{'active' if controller_name == 'watch_history'}" do %>
+        <%= link_to watch_history_index_path, class: "mobile-nav__link #{'active' if controller_name == 'watch_history'}", "aria-current": (controller_name == "watch_history" ? "page" : nil) do %>
           <%= icon :history %><span>History</span>
         <% end %>
       </nav>

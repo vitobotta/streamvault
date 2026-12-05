@@ -43,6 +43,7 @@
   <div class="poster-grid">
     <% @entries.each do |entry| %>
       <%= render "shared/poster_card",
+                 heading: :h2,
                  item: entry,
                  link_path: content_path(type: entry.content_type, imdb_id: entry.imdb_id),
                  preview_path: content_preview_path(type: entry.content_type, imdb_id: entry.imdb_id),

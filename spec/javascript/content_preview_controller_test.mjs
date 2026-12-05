@@ -6,7 +6,14 @@ import { element, loadController, pageshow, settle } from "./support/stimulus_ha
 // fake template "parses" it into a body node carrying that version, so a test
 // can tell a cached fragment from a fresh one.
 function setup({ sheet = false } = {}) {
-  const parseFragment = (html) => element("div", { data: { contentPreviewBody: "", version: html } })
+  // Like the real fragment: a close button first, then a link to the title page.
+  const parseFragment = (html) => element("div", {
+    data: { contentPreviewBody: "", version: html },
+    children: [
+      element("button", { data: { previewClose: "" } }),
+      element("a", { className: "content-preview__more", attrs: { href: "/content/movie/tt1375666" } })
+    ]
+  })
   const loaded = loadController("content_preview_controller.js", {
     exportName: "ContentPreviewController",
     extraGlobals: { placePreview: () => ({ side: "right", left: 0, top: 0 }) },
@@ -20,7 +27,8 @@ function setup({ sheet = false } = {}) {
     return { ok: true, status: 200, redirected: false, text: async () => body }
   }
 
-  const card = element("article", { children: [element("div", { className: "poster-card__art" })] })
+  const info = element("button", { className: "card-action--info" })
+  const card = element("article", { children: [element("div", { className: "poster-card__art" }), info] })
   loaded.document.body.append(card)
   const controller = new loaded.Controller(card)
   controller.urlValue = "/content/movie/tt1375666/preview"
@@ -28,16 +36,25 @@ function setup({ sheet = false } = {}) {
 
   const panel = () => loaded.document.body.querySelector(".content-preview")
   const shown = () => panel()?.hidden ? null : panel()?.querySelector("[data-content-preview-body]")?.dataset.version
+  // The info button has focus when it is activated.
   const open = async () => {
+    info.focus()
     controller.open({ preventDefault() {}, stopPropagation() {} })
     await settle()
+  }
+  const tab = ({ shift = false } = {}) => {
+    const event = new Event("keydown", { cancelable: true })
+    event.key = "Tab"
+    event.shiftKey = shift
+    loaded.document.dispatchEvent(event)
+    return event
   }
   const escape = () => {
     const event = new Event("keydown")
     event.key = "Escape"
     loaded.document.dispatchEvent(event)
   }
-  return { ...loaded, controller, open, escape, shown }
+  return { ...loaded, controller, info, panel, open, escape, tab, shown }
 }
 
 test("a reopened preview reuses the fragment fetched on this page", async () => {
@@ -83,4 +100,83 @@ test("an ordinary page load keeps the cached fragments", async () => {
 
   await open()
   assert.equal(harness.requests.length, 1)
+})
+
+// Hover closes (pointer leaving the panel, a click elsewhere, a scroll) empty
+// the panel; without a hand-back the focus inside it would fall to <body>.
+test("a float preview opened from the info button returns focus to it when the pointer leaves", async () => {
+  const { document, info, panel, open, shown } = setup()
+
+  await open()
+  assert.equal(document.activeElement, panel().querySelector("[data-preview-close]"))
+
+  const leave = new Event("pointerleave")
+  leave.pointerType = "mouse"
+  panel().dispatchEvent(leave)
+  await new Promise((resolve) => setTimeout(resolve, 260))
+
+  assert.equal(shown(), null)
+  assert.equal(document.activeElement, info)
+})
+
+test("closing a float preview leaves focus alone once it has moved out of the panel", async () => {
+  const { document, window, open, shown } = setup()
+  const elsewhere = element("a", { attrs: { href: "/library" } })
+  document.body.append(elsewhere)
+
+  await open()
+  elsewhere.focus()
+  window.dispatchEvent(new Event("resize"))
+
+  assert.equal(shown(), null)
+  assert.equal(document.activeElement, elsewhere)
+})
+
+test("Tab stays inside an open sheet", async () => {
+  const { document, panel, open, tab } = setup({ sheet: true })
+
+  await open()
+  const close = panel().querySelector("[data-preview-close]")
+  const more = panel().querySelector(".content-preview__more")
+  assert.equal(document.activeElement, close)
+
+  const backwards = tab({ shift: true })
+  assert.equal(document.activeElement, more)
+  assert.equal(backwards.defaultPrevented, true)
+
+  const forwards = tab()
+  assert.equal(document.activeElement, close)
+  assert.equal(forwards.defaultPrevented, true)
+})
+
+test("Tab between two controls of the sheet is left to the browser", async () => {
+  const { document, panel, open, tab } = setup({ sheet: true })
+
+  await open()
+  const event = tab()
+
+  assert.equal(event.defaultPrevented, false)
+  assert.equal(document.activeElement, panel().querySelector("[data-preview-close]"))
+})
+
+test("a sheet pulls focus back in when Tab is pressed from the page behind it", async () => {
+  const { document, info, panel, open, tab } = setup({ sheet: true })
+
+  await open()
+  info.focus()
+  const event = tab()
+
+  assert.equal(event.defaultPrevented, true)
+  assert.equal(document.activeElement, panel().querySelector("[data-preview-close]"))
+})
+
+test("a float preview does not trap Tab", async () => {
+  const { document, panel, open, tab } = setup()
+
+  await open()
+  panel().querySelector(".content-preview__more").focus()
+  const event = tab()
+
+  assert.equal(event.defaultPrevented, false)
+  assert.equal(document.activeElement, panel().querySelector(".content-preview__more"))
 })

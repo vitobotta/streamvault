@@ -20,6 +20,9 @@
   # Details preview on hover (or the info button on touch). Opt-in per call
   # site: cards whose click resumes playback pass none.
   preview_path = local_assigns[:preview_path]
+  # Rails sit under an h2, so their cards default to h3. Grid pages have only
+  # the page h1 above the cards and pass :h2.
+  heading = local_assigns.fetch(:heading, :h3)
 %>
 <article class="poster-card group"
          <% if preview_path.present? %>
@@ -45,7 +48,7 @@
       <% end %>
     </div>
     <div class="poster-card__meta">
-      <h3 class="poster-card__title" title="<%= title %>"><%= title %></h3>
+      <%= content_tag heading, title, class: "poster-card__title", title: title %>
       <% if subtitle.present? %>
         <p class="poster-card__sub"><%= subtitle %></p>
       <% end %>
