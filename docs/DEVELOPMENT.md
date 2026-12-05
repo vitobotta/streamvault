@@ -17,20 +17,28 @@ Development and test run on SQLite, so no database server is required. The conta
 
 ```bash
 bundle install
+cp .env.example .env
+bin/rails db:encryption:init   # prints three keys: paste them into .env, see below
 bin/rails db:prepare
 bin/dev
 ```
 
-`bin/dev` runs Rails and the Tailwind watcher. If you prefer separate processes, `bin/rails server` works, but it does not rebuild the stylesheet: run `bin/rails tailwindcss:build` after every CSS change or the browser keeps serving the previous `app/assets/builds/tailwind.css`.
+`db:encryption:init` prints a `primary_key`, a `deterministic_key` and a `key_derivation_salt`. Paste them into the three `ACTIVE_RECORD_ENCRYPTION_*` lines in `.env`. Development and test both load `.env`, and without those keys saving a debrid key in Settings, and every spec that stores one, fails with `Missing Active Record encryption credential`. The app ships no credentials file, so nothing else supplies them.
+
+Sign-ups are off in `.env.example`. Set `ENABLE_SIGNUPS=true` in `.env` to register the first local account, or create one in `bin/rails console` as the README shows.
+
+`bin/dev` runs Rails and the Tailwind watcher from `Procfile.dev`. The app is on `http://localhost:3005`. If you prefer separate processes, `bin/rails server` works, but it does not rebuild the stylesheet: run `bin/rails tailwindcss:build` after every CSS change or the browser keeps serving the previous `app/assets/builds/tailwind.css`.
 
 The dev database is `storage/development.sqlite3`. `db:prepare` may also create an empty `db/development.sqlite3`; that file is not used and can be deleted.
+
+Development uses Solid Queue, and `Procfile.dev` starts no worker, so a job such as the recommendation refresh is enqueued and then waits. To run jobs locally, either set `SOLID_QUEUE_IN_PUMA=true` in `.env` so Puma runs the supervisor, or run `bin/jobs` in a second terminal.
 
 ## Tests
 
 Run only the specs covering the code you touched, serially:
 
 ```bash
-bundle exec rspec spec/services/streams/resolver_spec.rb
+bundle exec rspec spec/services/streams_resolver_spec.rb
 bundle exec rspec spec/models/ spec/services/
 ```
 
@@ -68,6 +76,8 @@ bin/bundler-audit
 bin/importmap audit
 ```
 
+`bin/ci` runs the same checks in one go (the steps are in `config/ci.rb`): `bin/setup --skip-server`, RuboCop, bundler-audit, the importmap audit and Brakeman. It does not run the specs or the player tests.
+
 ## Architecture
 
 ```
@@ -76,7 +86,7 @@ app/
 ├── models/          # User-owned state, HLS records, immutable playback contracts
 ├── services/        # Catalog, stream resolution, playback, media processing
 ├── javascript/      # Stimulus controllers and isolated player services
-├── jobs/            # Recommendation refresh and HLS cleanup
+├── jobs/            # Recommendation refresh and legacy collection repair
 └── views/           # Server-rendered Tailwind views
 ```
 
@@ -90,7 +100,7 @@ app/
 | `PlaybackStartService` / `PlaybackResumeService` | Build signed `PlaybackDescriptor` values and choose resume targets |
 | `Playback::ProgressWriter` / `Playback::ContinueWatchingQuery` | Persist unified progress and build Continue Watching |
 | `Media::Probe` / `Media::Subtitles` / `Media::Transcoder` | Probe tracks, extract subtitles, produce fMP4 or HLS output |
-| `HlsSessionManager` | Persist, monitor, expire, and clean up HLS processes |
+| `HlsSessionManager` | Persist, monitor, expire, and clean up HLS processes. In production the cleanup loop runs in the web process (`config/initializers/hls_session_cleanup.rb`), not as a job |
 | `RecommendationService` / `TmdbService` | Cache personalised TMDB recommendations outside user media state |
 | `RealDebridService` / `TorBoxService` | Verify debrid API keys |
 
@@ -109,9 +119,9 @@ Every user-owned query is scoped through `current_user` associations. Playback a
 
 ## CI
 
-`.github/workflows/ci.yml` runs three jobs: `scan_ruby` (`bin/brakeman --no-pager`, then `bin/bundler-audit`), `scan_js` (`bin/importmap audit`) and `lint` (`bin/rubocop -f github`).
+`.github/workflows/ci.yml` runs the static checks `scan_ruby` (`bin/brakeman --no-pager`, then `bin/bundler-audit`), `scan_js` (`bin/importmap audit`) and `lint` (`bin/rubocop -f github`), plus a `test` job that runs RSpec and then the Node player tests.
 
-There is no test job. A green run says nothing about specs, so run the focused suite before claiming a change is good.
+Run the focused specs locally before pushing all the same. It is quicker than waiting for a red run.
 
 `bin/brakeman` prepends `--ensure-latest`, so it exits 5 with zero findings as soon as a newer Brakeman is published. If `scan_ruby` fails within seconds, read the real exit code (`bin/brakeman --no-pager > log 2>&1; echo exit=$?`), then `bundle update brakeman` and run `bin/bundler-audit` on its own.
 
@@ -144,7 +154,7 @@ git worktree add --detach <scratch>/pr-review pr-review
 
 Three setup steps are required in a fresh worktree or the gate lies about the code:
 
-- Copy `.env`, `config/master.key` and `config/credentials/` from the main checkout without printing them. Without them every request spec fails with `Missing Active Record encryption credential`.
+- Copy `.env` from the main checkout without printing it. It carries the three `ACTIVE_RECORD_ENCRYPTION_*` keys, and without them every spec that stores a debrid key fails with `Missing Active Record encryption credential`. There is no credentials file to copy.
 - `RAILS_ENV=test DISABLE_SPRING=1 bin/rails db:prepare` creates the worktree's own test database.
 - `bundle exec rails tailwindcss:build` before any spec that renders a layout, or the request fails with `Propshaft::MissingAssetError`.
 
