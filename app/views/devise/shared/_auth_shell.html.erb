@@ -2,6 +2,7 @@
   title = local_assigns.fetch(:title)
   subtitle = local_assigns[:subtitle]
 %>
+<% content_for :title, "#{title} · StreamVault" %>
 <div class="auth-shell">
   <aside class="auth-aside">
     <div class="auth-aside__bg" style="background-image: url('https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1600&q=80')"></div>

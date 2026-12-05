@@ -7,6 +7,8 @@
     <meta name="application-name" content="StreamVault">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#080a0e">
+    <%# A private, self-hosted app: nothing here should be indexed. %>
+    <meta name="robots" content="noindex, nofollow">
     <%= csrf_meta_tags %>
     <%= csp_meta_tag %>
 
@@ -18,7 +20,8 @@
     <link rel="preload" href="/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
     <% if !user_signed_in? %>
-      <link rel="preload" href="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1920&q=80" as="image">
+      <%# Same URL as the auth shell backdrop, which is only shown from 1024px up. %>
+      <link rel="preload" href="https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1600&q=80" as="image" media="(min-width: 1024px)">
     <% end %>
 
     <%# Tailwind compiled CSS + custom styles %>
@@ -53,7 +56,7 @@
 
           <%= form_tag search_index_path, method: :get, class: "sidebar-search", data: { page_loader: "search" } do %>
             <%= icon :search %>
-            <%= text_field_tag :q, nil, placeholder: "Search titles", aria: { label: "Search movies and shows" } %>
+            <%= text_field_tag :q, nil, id: "sidebar-q", placeholder: "Search titles", aria: { label: "Search movies and shows" } %>
           <% end %>
 
           <nav class="app-nav" aria-label="Primary">

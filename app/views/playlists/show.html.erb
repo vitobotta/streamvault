@@ -1,5 +1,6 @@
 <%# After a rejected rename the record holds the rejected name: show the stored one. %>
 <% playlist_name = @playlist.name_was %>
+<% content_for :title, "#{playlist_name} · StreamVault" %>
 <div class="px-6 py-8">
   <%= link_to "← Back to playlists", playlists_path, class: "text-sm text-sv-accent hover:underline" %>
 

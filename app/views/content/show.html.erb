@@ -1,18 +1,8 @@
+<% content_for :title, "#{@metadata ? @metadata[:title] : "Title not found"} · StreamVault" %>
 <%
-  # Back link: build it from known internal routes rather than the raw Referer,
-  # which is attacker-controlled and would render an off-site link.
-  back_target =
-    if request.referer&.include?("/search")
-      [search_index_path, "Back to search"]
-    elsif request.referer&.include?("/library")
-      [library_index_path, "Back to library"]
-    elsif request.referer&.include?("/wishlist")
-      [wishlist_index_path, "Back to wishlist"]
-    elsif request.referer&.include?("/watch_history")
-      [watch_history_index_path, "Back to history"]
-    else
-      [root_path, "Back to home"]
-    end
+  # Back link: an internal route chosen from the Referer (NavigationHelper),
+  # never the Referer itself.
+  back_target = content_back_link
 
   collection_params = if @metadata
     { collection_entry: { content_type: @type, imdb_id: @imdb_id, title: @metadata[:title], poster_url: @metadata[:poster_url], year: @metadata[:year]&.to_i } }.to_query
@@ -330,6 +320,15 @@
           <% end %>
         </div>
 
+        <% if season_episodes.empty? %>
+          <div class="empty">
+            <p class="kicker">Nothing here</p>
+            <p class="empty__title">No episodes listed for season <%= @selected_season %>.</p>
+            <% if seasons.any? %>
+              <p class="empty__text">Pick another season above.</p>
+            <% end %>
+          </div>
+        <% else %>
         <div class="row-list" data-controller="episode-picker"
              data-episode-picker-url-value="<%= episode_streams_path(type: @type, imdb_id: @imdb_id) %>">
           <% season_episodes.each do |ep| %>
@@ -389,6 +388,15 @@
               </div>
             </div>
           <% end %>
+        </div>
+        <% end %>
+      </section>
+    <% elsif @type == "show" %>
+      <section class="mt-9">
+        <div class="empty">
+          <p class="kicker">Episodes</p>
+          <p class="empty__title">No episodes listed for this series yet.</p>
+          <p class="empty__text">The catalogue has no episode list for it right now. Check back later.</p>
         </div>
       </section>
     <% end %>
