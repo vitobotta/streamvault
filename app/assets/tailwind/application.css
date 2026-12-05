@@ -1128,6 +1128,24 @@ html.content-preview-open { overflow: hidden; }
   color: var(--color-iris-300);
 }
 
+/* A toggle the server rejected (set by toggle_button_controller). */
+.collection-btn--error,
+.collection-btn--error:hover {
+  border-color: var(--color-rust-500);
+  color: oklch(0.85 0.10 16);
+}
+
+/* Live region for that failure: a full-width line under the buttons. Empty, */
+/* it stays in the tree for screen readers and gives back the row gap.       */
+.collection-status {
+  flex: 0 0 100%;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: oklch(0.85 0.10 16);
+}
+
+.collection-status:empty { margin-top: -0.5rem; }
+
 /* ------------------------------------------------------- forms & fields - */
 
 .field-label {

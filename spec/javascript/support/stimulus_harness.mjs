@@ -90,6 +90,8 @@ export class FakeElement extends EventTarget {
     this.append(...nodes)
   }
 
+  get parentElement() { return this.parent }
+
   get isConnected() {
     let node = this
     while (node.parent) node = node.parent

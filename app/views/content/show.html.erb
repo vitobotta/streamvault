@@ -189,6 +189,8 @@
                 <span><%= @series_watched ? "Series watched" : "Mark series watched" %></span>
               <% end %>
             <% end %>
+            <%# Live region for a failed Library or Wishlist toggle (toggle_button_controller). %>
+            <p class="collection-status" role="status" data-collection-status></p>
           </div>
 
           <details class="mt-4">

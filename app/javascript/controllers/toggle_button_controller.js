@@ -1,5 +1,9 @@
 import { Controller } from "@hotwired/stimulus"
 
+// Shown when the server gave no usable reason: a network failure, or an error
+// page that is not JSON.
+const FALLBACK_ERROR = "Could not update. Try again."
+
 export default class extends Controller {
   static values = {
     state: String,
@@ -31,6 +35,7 @@ export default class extends Controller {
     if (this.container?.dataset.collectionPending === "true") return
 
     this.setPending(true)
+    this.clearError()
 
     try {
       const response = await fetch(this.urlValue, {
@@ -42,8 +47,13 @@ export default class extends Controller {
         },
         body: this.body(!this.activeValue)
       })
+      // A body that is not JSON (an HTML error page, a CSRF failure) throws
+      // here and takes the fallback below, like a network failure.
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || "Could not update collection")
+      if (!response.ok) {
+        this.showError(data?.error || FALLBACK_ERROR)
+        return
+      }
 
       // Render this button from the response itself: the preview panel can
       // close while the request is in flight, which disconnects this
@@ -52,13 +62,41 @@ export default class extends Controller {
       const detail = { library: Boolean(data.library), wishlist: Boolean(data.wishlist) }
       this.render(detail[this.stateValue])
       this.container?.dispatchEvent(new CustomEvent("collection-state:changed", { detail, bubbles: false }))
-    } catch (error) {
-      this.element.title = error.message
-      this.element.classList.add("text-sv-danger")
-      setTimeout(() => this.element.classList.remove("text-sv-danger"), 1500)
+    } catch {
+      this.showError(FALLBACK_ERROR)
     } finally {
       this.setPending(false)
     }
+  }
+
+  // A failure has to be seen and heard: the button takes the error style and
+  // the message goes into the action group's live region. Both stay until the
+  // next attempt.
+  showError(message) {
+    this.element.classList.add("collection-btn--error")
+    const region = this.statusRegion({ create: true })
+    if (region) region.textContent = message
+  }
+
+  clearError() {
+    this.element.classList.remove("collection-btn--error")
+    const region = this.statusRegion()
+    if (region) region.textContent = ""
+  }
+
+  // The views render the region; a container without one gets it here.
+  statusRegion({ create = false } = {}) {
+    if (!this.container) return null
+
+    let region = this.container.querySelector("[data-collection-status]")
+    if (!region && create) {
+      region = document.createElement("p")
+      region.className = "collection-status"
+      region.dataset.collectionStatus = ""
+      region.setAttribute("role", "status")
+      this.container.append(region)
+    }
+    return region
   }
 
   async refresh() {
@@ -92,8 +130,10 @@ export default class extends Controller {
     this.element.classList.toggle("text-sv-accent", active)
     this.element.classList.toggle("text-sv-text-muted", !active)
     this.element.classList.toggle("collection-btn--active", active)
+    this.element.classList.remove("collection-btn--error")
     this.element.setAttribute("aria-pressed", String(active))
-    this.element.title = active ? `In your ${this.stateValue} - click to remove` : `Add to ${this.stateValue}`
+    // Same wording as the server-rendered title in the views.
+    this.element.title = active ? `Remove from ${this.stateValue}` : `Add to ${this.stateValue}`
 
     // Labelled action buttons keep their text; only the glyph swaps.
     const icon = this.element.querySelector("[data-toggle-icon]")

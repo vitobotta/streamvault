@@ -17,24 +17,38 @@ import { Controller } from "@hotwired/stimulus"
 // Or programmatically via data attributes on links/forms:
 //   data-page-loader-target="search"  → on a <form>
 //   data-page-loader-target="link"    → on an <a>
+//
+// The overlay covers the whole page, so it must never outlive a navigation
+// that was stopped, failed at the network level or never answered: it hides
+// itself after SAFETY_TIMEOUT_MS and on Escape.
+const SAFETY_TIMEOUT_MS = 20000
+
 export default class extends Controller {
   static targets = ["overlay", "message"]
 
   connect() {
     this.onSubmit = this.onSubmit.bind(this)
     this.onClick = this.onClick.bind(this)
+    this.onKeyDown = this.onKeyDown.bind(this)
     this.onPageShow = this.hideOverlay.bind(this)
     this.hideOverlay()
     document.addEventListener("submit", this.onSubmit, true)
     document.addEventListener("click", this.onClick, true)
+    document.addEventListener("keydown", this.onKeyDown)
     window.addEventListener("pageshow", this.onPageShow)
   }
 
   disconnect() {
     document.removeEventListener("submit", this.onSubmit, true)
     document.removeEventListener("click", this.onClick, true)
+    document.removeEventListener("keydown", this.onKeyDown)
     window.removeEventListener("pageshow", this.onPageShow)
     this.hideOverlay()
+  }
+
+  onKeyDown(event) {
+    if (event.key !== "Escape" || !this.hasOverlayTarget) return
+    if (!this.overlayTarget.classList.contains("hidden")) this.hideOverlay()
   }
 
   onSubmit(event) {
@@ -80,9 +94,14 @@ export default class extends Controller {
       this.overlayTarget.setAttribute("aria-hidden", "false")
     }
     if (this.hasMessageTarget) this.messageTarget.textContent = message
+
+    clearTimeout(this.safetyTimer)
+    this.safetyTimer = setTimeout(() => this.hideOverlay(), SAFETY_TIMEOUT_MS)
   }
 
   hideOverlay() {
+    clearTimeout(this.safetyTimer)
+    this.safetyTimer = null
     if (!this.hasOverlayTarget) return
 
     this.overlayTarget.classList.add("hidden")
