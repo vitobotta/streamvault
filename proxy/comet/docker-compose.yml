@@ -5,15 +5,16 @@
 # resolves streams through RealDebrid, serving the standard Stremio
 # addon protocol (/stream/{type}/{id}.json).
 #
-# Comet is INDEPENDENT of Torrentio — it uses its own scrapers, not
-# the Torrentio API. Torrentio remains as StreamVault's fallback only.
+# Comet is INDEPENDENT of Torrentio: it uses its own scrapers, not
+# the Torrentio API. StreamVault still queries Torrentio alongside it
+# and merges the results.
 #
 # Setup:
-#   1. Copy .env.example → .env, fill in ADMIN_DASHBOARD_PASSWORD
+#   1. Copy .env.example → .env, fill in ADMIN_DASHBOARD_PASSWORD and set
+#      BIND_IP to the VPS's Tailscale address
 #   2. docker compose up -d
 #   3. Get the Jackett API key:
 #        docker compose exec jackett bash -c "cat /config/Jackett/ServerConfig.json | jq -r .APIKey"
-#      (or visit http://<vps-ip>:9117 in a browser)
 #   4. Add the Jackett API key to .env, then:
 #        docker compose up -d
 #   5. Set in StreamVault's .env:
@@ -21,8 +22,11 @@
 #        STREAM_PROVIDER=auto
 #   6. Restart StreamVault
 #
-# The health endpoint is at http://<vps-ip>:8000/health
-# Jackett admin is at http://<vps-ip>:9117
+# Comet and Jackett are published on BIND_IP only (default 127.0.0.1), never
+# on the public interface. Docker-published ports bypass host firewalls such
+# as ufw, and Jackett's dashboard has no password until you set one.
+# The health endpoint is at http://<BIND_IP>:8000/health
+# Jackett admin is at http://<BIND_IP>:9117 (see README.md for the SSH tunnel)
 
 services:
   comet:
@@ -30,11 +34,11 @@ services:
     image: ghcr.io/g0ldyy/comet:latest
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "${BIND_IP:-127.0.0.1}:8000:8000"
     environment:
       DATABASE_TYPE: ${DATABASE_TYPE:-postgresql}
       DATABASE_URL: ${DATABASE_URL:-postgresql://comet:comet@comet-postgres:5432/comet}
-      ADMIN_DASHBOARD_PASSWORD: ${ADMIN_DASHBOARD_PASSWORD:-change-me-now}
+      ADMIN_DASHBOARD_PASSWORD: ${ADMIN_DASHBOARD_PASSWORD:?Set ADMIN_DASHBOARD_PASSWORD in .env}
       CONFIGURE_PAGE_PASSWORD: ${CONFIGURE_PAGE_PASSWORD:-}
       # ── Scrapers (independent of Torrentio) ──────────────────────
       # Jackett: self-hosted indexer aggregator. Scrapes torrent
@@ -94,13 +98,13 @@ services:
   # Jackett — self-hosted torrent indexer aggregator.
   # Scrapes torrent sites directly. Comet uses it as a scraper,
   # replacing the dependency on the Torrentio API. Configure indexers
-  # at http://<vps-ip>:9117 after first start.
+  # at http://<BIND_IP>:9117 after first start.
   jackett:
     container_name: jackett
     image: lscr.io/linuxserver/jackett:latest
     restart: unless-stopped
     ports:
-      - "9117:9117"
+      - "${BIND_IP:-127.0.0.1}:9117:9117"
     environment:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}

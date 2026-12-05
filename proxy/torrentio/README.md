@@ -1,6 +1,6 @@
 # Torrentio Proxy (Tinyproxy)
 
-Forward proxy that routes torrentio / Cinemeta requests through a VPS with a clean IP, bypassing Cloudflare WAF blocks. Runs on any VPS outside Cloudflare's network.
+Forward proxy that routes Torrentio requests through a VPS with a clean IP, bypassing Cloudflare WAF blocks. Cinemeta requests can use the same proxy through their own variable, `CINEMETA_PROXY`. Runs on any VPS outside Cloudflare's network.
 
 ## Why
 
@@ -13,7 +13,9 @@ A dedicated VPS with a clean IP reliably reaches torrentio without blocks. The a
 
 ## How it works
 
-StreamVault's `TorrentioService` reads `ENV["TORRENTIO_PROXY"]` and applies it to both its API connection and the resolve-URL follow connection. Set `TORRENTIO_API_BASE_URL` to the real torrentio URL (`https://torrentio.strem.fun`) and `TORRENTIO_PROXY` to this proxy. Tinyproxy transparently handles HTTPS `CONNECT` tunneling — no custom `Location` header rewriting, no per-service logic.
+Two classes read `ENV["TORRENTIO_PROXY"]`: `Streams::TorrentioProvider` for the stream listing request, and `Streams::Resolver` for the connection that follows a Torrentio resolve URL. Set `TORRENTIO_API_BASE_URL` to the real torrentio URL (`https://torrentio.strem.fun`) and `TORRENTIO_PROXY` to this proxy. Tinyproxy handles HTTPS `CONNECT` tunneling itself, so there is no `Location` header rewriting and no per-service logic.
+
+Cinemeta is separate. `Catalog::CinemetaClient` reads only `CINEMETA_PROXY`, so `TORRENTIO_PROXY` on its own never carries metadata requests. Cinemeta usually works without a proxy. If your network blocks it too, set `CINEMETA_PROXY` to the same address: the shipped `filter` already allows the Cinemeta hosts.
 
 ## Files
 
@@ -54,7 +56,10 @@ The `filter` file restricts which domains the proxy will forward. It uses shell-
 ```
 torrentio.strem.fun
 v3-cinemeta.strem.io
+cinemeta-catalogs.strem.io
 ```
+
+The third line is there because `v3-cinemeta.strem.io` redirects to `cinemeta-catalogs.strem.io`.
 
 To add another domain, append it to the `filter` file and restart:
 
@@ -82,20 +87,23 @@ If you get JSON with streams, the proxy works.
 
 ### 4. Configure StreamVault
 
-Set these in your `.env` (or `config/deploy.yml` under `env.clear`):
+Set these in StreamVault's `.env`:
 
 ```bash
-# Use the real torrentio URL — the proxy handles routing transparently
+# Use the real torrentio URL. The proxy handles routing transparently.
 TORRENTIO_API_BASE_URL=https://torrentio.strem.fun
 
 # Point at the proxy. Use the VPS's Tailscale IP if Tailscale-only.
 TORRENTIO_PROXY=http://<vps-ip>:8888
+
+# Optional: send Cinemeta metadata requests through the same proxy.
+# CINEMETA_PROXY=http://<vps-ip>:8888
 ```
 
-Redeploy StreamVault:
+Recreate the StreamVault containers so they pick up the new values:
 
 ```bash
-production kamal deploy
+docker compose up -d
 ```
 
 ## Security

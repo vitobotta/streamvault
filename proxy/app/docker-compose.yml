@@ -16,9 +16,9 @@
 #   5. Start:
 #      docker compose up -d --build
 #
-#   6. Run the Rails app on your home machine:
-#      RAILS_ENV=production bin/rails server -b 100.x.x.x -p 3000
-#      (bind to the Tailscale IP, not localhost)
+#   6. Run StreamVault on your home machine with the Compose stack in the
+#      repository root. Set APP_DOMAIN, FORCE_SSL=true and ASSUME_SSL=true
+#      in its .env first (see README.md in this directory).
 #
 # Caddy auto-provisions Let's Encrypt certificates for the domain.
 
