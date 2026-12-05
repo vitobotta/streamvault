@@ -177,10 +177,6 @@
   color: var(--color-ink-400);
 }
 
-.muted {
-  color: var(--color-ink-300);
-}
-
 .lede {
   color: var(--color-ink-200);
   font-size: 1rem;
@@ -1003,8 +999,6 @@ html.content-preview-open { overflow: hidden; }
 .panel-pad { padding: 1.25rem; }
 @media (min-width: 768px) { .panel-pad { padding: 1.75rem; } }
 
-.hairline { border-color: oklch(1 0 0 / 0.07); }
-
 /* -------------------------------------------------------------- buttons - */
 
 .btn-primary,
@@ -1240,6 +1234,17 @@ select.input-field {
   background-color: oklch(0.19 0.008 264 / 0.95);
 }
 
+/* The :focus rules above drop the outline for a low-contrast border change. */
+/* Keyboard focus gets the same ring as every other control. Kept after them */
+/* so it wins at equal specificity.                                          */
+.sidebar-search input:focus-visible,
+.input-field:focus-visible,
+.search-field input[type="text"]:focus-visible,
+.search-field input[type="search"]:focus-visible {
+  outline: 2px solid var(--color-iris-300);
+  outline-offset: 1px;
+}
+
 .search-field .btn-primary {
   position: absolute;
   right: 0.4375rem;
@@ -1379,11 +1384,6 @@ select.input-field {
 .badge-success {
   background-color: oklch(0.79 0.115 158 / 0.14);
   color: var(--color-sage-400);
-}
-
-.badge-warning {
-  background-color: oklch(0.848 0.13 88 / 0.14);
-  color: var(--color-gold-400);
 }
 
 /* ----------------------------------------------------------- segmented --- */
@@ -2034,18 +2034,6 @@ details[open] > .source-more svg { transform: rotate(180deg); }
 
 /* ---------------------------------------------------------------- misc --- */
 
-.skeleton {
-  border-radius: 0.5rem;
-  background: linear-gradient(90deg, var(--color-ink-850) 25%, var(--color-ink-800) 50%, var(--color-ink-850) 75%);
-  background-size: 200% 100%;
-  animation: skeleton-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes skeleton-pulse {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 
@@ -2054,13 +2042,6 @@ details[open] > .source-more svg { transform: rotate(180deg); }
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-.sv-stream-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 300px;
 }
 
 /* Player surface (kept from the previous theme, recoloured) */
@@ -2090,6 +2071,49 @@ details[open] > .source-more svg { transform: rotate(180deg); }
 
 /* Admin/section anchor offset for sticky headers */
 .anchor-offset { scroll-margin-top: 5rem; }
+
+/* ---------------------------------------------------------- touch targets - */
+
+/* Fingers need more room than a mouse pointer. The hit areas grow, the glyphs */
+/* keep their size. Kept at the end so it overrides the base sizes above. The  */
+/* player has its own controls and is not covered here.                        */
+@media (pointer: coarse) {
+  .card-action {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  /* Four enlarged actions do not fit across a narrow poster: let them wrap. */
+  .poster-card__controls {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100% - 1rem);
+  }
+
+  /* Grown around its centre, so the glyph stays where it was. */
+  .content-preview__close {
+    top: 0.25rem;
+    right: 0.25rem;
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .icon-button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .page-size a {
+    height: 2.25rem;
+    padding: 0 0.625rem;
+  }
+
+  button.chip {
+    height: auto;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
