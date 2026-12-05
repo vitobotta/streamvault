@@ -23,7 +23,7 @@ bin/rails db:prepare
 bin/dev
 ```
 
-`db:encryption:init` prints a `primary_key`, a `deterministic_key` and a `key_derivation_salt`. Paste them into the three `ACTIVE_RECORD_ENCRYPTION_*` lines in `.env`. Development and test both load `.env`, and without those keys saving a debrid key in Settings, and every spec that stores one, fails with `Missing Active Record encryption credential`. The app ships no credentials file, so nothing else supplies them.
+`db:encryption:init` prints a `primary_key`, a `deterministic_key` and a `key_derivation_salt`. Paste them into the three `ACTIVE_RECORD_ENCRYPTION_*` lines in `.env`. Development and test both load `.env`. Without those keys, saving a debrid key in Settings fails with `Missing Active Record encryption credential`, and so does every spec that stores one. The app ships no credentials file, so nothing else supplies them.
 
 Sign-ups are off in `.env.example`. Set `ENABLE_SIGNUPS=true` in `.env` to register the first local account, or create one in `bin/rails console` as the README shows.
 
