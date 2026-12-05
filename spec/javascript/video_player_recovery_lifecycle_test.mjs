@@ -18,7 +18,7 @@ function fixture(t, path = "hls") {
     return id
   }
   context.clearTimeout = (id) => timers.delete(id)
-  context.console = { warn() {}, info() {} }
+  context.console = { warn() {}, info() {}, error() {}, log() {} }
   // Imported services normally use the host clock. Load these real services
   // into the controller VM so every watchdog/seek timer uses this fixture clock.
   const loadService = (filename, name) => {
@@ -30,6 +30,20 @@ function fixture(t, path = "hls") {
   const MseBufferManager = loadService("mse_buffer_manager.js", "MseBufferManager")
   const PlaybackRecoveryMonitor = loadService("playback_recovery_monitor.js", "PlaybackRecoveryMonitor")
   const player = new VideoPlayerController()
+  const overlayClasses = new Set(["hidden"])
+  const overlayClicks = new Set()
+  const overlay = {
+    classes: overlayClasses, clicks: overlayClicks,
+    classList: {
+      add: (...names) => names.forEach((name) => overlayClasses.add(name)),
+      remove: (...names) => names.forEach((name) => overlayClasses.delete(name)),
+      contains: (name) => overlayClasses.has(name)
+    },
+    addEventListener(name, callback) { if (name === "click") overlayClicks.add(callback) },
+    removeEventListener(name, callback) { if (name === "click") overlayClicks.delete(callback) },
+    tap() { [...overlayClicks].forEach((callback) => callback()) }
+  }
+  const overlayMessage = { textContent: "" }
   const video = {
     src: "/hls/old/playlist", get currentSrc() { return this.src },
     currentTime: 10, paused: false, ended: false, seeking: false, readyState: 3,
@@ -55,7 +69,8 @@ function fixture(t, path = "hls") {
     streamRecoveryActive: false, streamRecoveryAttempts: 0,
     pendingSeekSeconds: null, playPromptCleanup: null,
     hasStartupOverlayTarget: false,
-    seekingOverlayTarget: { classList: { add() {}, remove() {} } },
+    seekingOverlayTarget: overlay,
+    hasSeekingOverlayMessageTarget: true, seekingOverlayMessageTarget: overlayMessage,
     cancelRemuxLoad() {}, clearSubtitleCues() {}, reloadTextSubtitlesAt() {},
     sourceToken: () => "test-owned-source",
     stopHlsSession: async () => { player.hlsSessionId = null },
@@ -77,15 +92,14 @@ function fixture(t, path = "hls") {
   player.recoveryMonitor = () => monitor
   client.startSession = async () => ({ session_id: "new", playlist_url: "/hls/new/playlist" })
   t.after(() => {
-    // No fake callback or listener survives into another test, including the
-    // existing HLS seek timeout which production leaves pending after playing.
+    // No fake callback or listener survives into another test.
     player.clearStallWatchdog()
     player.stopProgressWatchdog()
     timers.clear()
     listeners.clear()
   })
   return {
-    player, video, client, events, timers, listeners, timeRanges,
+    player, video, client, events, timers, listeners, timeRanges, overlay, overlayMessage,
     now: () => now,
     advance(ms) {
       const end = now + ms
@@ -249,6 +263,304 @@ test("HLS restart seek timeout uses the fixture clock", async (t) => {
   advance(1)
   assert.equal(player.isSeeking, false)
   assert.equal(timers.size, 0)
+})
+
+test("a later HLS seek is not released by the previous seek's fallback timer", async (t) => {
+  const { player, client, timers, advance, emit } = fixture(t)
+  player.isSeeking = true
+  await client.restart(310)
+  emit("playing")
+  assert.equal(player.isSeeking, false)
+  assert.equal(timers.size, 0)
+
+  advance(25_000)
+  player.isSeeking = true
+  await client.restart(320)
+  advance(6_000)
+  assert.equal(player.isSeeking, true)
+  advance(24_000)
+  assert.equal(player.isSeeking, false)
+})
+
+test("restarting or stopping the HLS session clears the pending seek timer", async (t) => {
+  const { player, client, timers } = fixture(t)
+  player.isSeeking = true
+  await client.restart(310)
+  await client.restart(320)
+  assert.equal(timers.size, 1)
+  await client.stop()
+  assert.equal(timers.size, 0)
+})
+
+test("playlist polling stops as soon as the session answers 404", async (t) => {
+  const { player, client } = fixture(t)
+  let requests = 0
+  let answer = "pending"
+  client.fetcher = async () => { requests += 1; return { status: 404 } }
+  player.hlsSessionId = "gone"
+  client.waitForPlaylist("/hls/gone/playlist").then((ready) => { answer = ready })
+  await flushMicrotasks()
+  assert.equal(answer, false)
+  assert.equal(requests, 1)
+})
+
+test("playlist polling stops when the session is no longer current", async (t) => {
+  const { player, client, advance } = fixture(t)
+  let requests = 0
+  let answer = "pending"
+  client.fetcher = async () => { requests += 1; return { status: 200, text: async () => "#EXTM3U" } }
+  player.hlsSessionId = "first"
+  client.waitForPlaylist("/hls/first/playlist").then((ready) => { answer = ready })
+  await flushMicrotasks()
+  player.hlsSessionId = "second"
+  advance(200)
+  await flushMicrotasks()
+  assert.equal(answer, false)
+  assert.equal(requests, 1)
+})
+
+test("playlist polling still waits for a current session to produce segments", async (t) => {
+  const { player, client, advance } = fixture(t)
+  const bodies = [ "#EXTM3U", "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts" ]
+  client.fetcher = async () => ({ status: 200, text: async () => bodies.shift() })
+  player.hlsSessionId = "first"
+  const ready = client.waitForPlaylist("/hls/first/playlist")
+  await flushMicrotasks()
+  advance(200)
+  assert.equal(await ready, true)
+})
+
+for (const failure of ["start rejected", "start threw"]) {
+  test(`a first HLS load reports the failure when ${failure}`, async (t) => {
+    const { player, video, client, events } = fixture(t)
+    const label = { textContent: "Starting playback" }
+    const detail = { textContent: "Preparing stream..." }
+    player.hlsSessionId = null
+    player.hasStartupOverlayTarget = true
+    player.startupOverlayTarget = { querySelector: (selector) => selector === "span.text-white" ? label : detail }
+    client.startSession = failure === "start rejected"
+      ? async () => null
+      : async () => { throw new Error("Fixture failure") }
+    await client.start()
+    assert.equal(label.textContent, "Stream failed to start")
+    assert.equal(detail.textContent, "Try going back and selecting another stream")
+    assert.equal(video.src, "/hls/old/playlist")
+    assert.deepEqual(events, [])
+  })
+}
+
+test("an HLS load superseded while polling reports no failure", async (t) => {
+  const { player, client } = fixture(t)
+  const label = { textContent: "Starting playback" }
+  player.hasStartupOverlayTarget = true
+  player.startupOverlayTarget = { querySelector: () => label }
+  player.waitForPlaylist = async () => { player.hlsSessionId = "newer"; return false }
+  await client.start()
+  assert.equal(label.textContent, "Starting playback")
+})
+
+for (const failure of ["no source", "start rejected", "start threw", "playlist failed"]) {
+  test(`a failed HLS restart offers a retry when ${failure}`, async (t) => {
+    const { player, video, client, overlay, overlayMessage } = fixture(t)
+    const starts = []
+    const workingToken = player.sourceToken
+    player.isSeeking = true
+    overlay.classes.add("pointer-events-none")
+    if (failure === "no source") player.sourceToken = () => null
+    if (failure === "start rejected") client.startSession = async () => null
+    if (failure === "start threw") client.startSession = async () => { throw new Error("Fixture failure") }
+    if (failure === "playlist failed") player.waitForPlaylist = async () => false
+    await client.restart(900)
+
+    assert.equal(player.isSeeking, false)
+    assert.equal(overlayMessage.textContent, "Stream error. Tap to retry.")
+    assert.equal(overlay.classes.has("hidden"), false)
+    assert.equal(overlay.classes.has("pointer-events-none"), false)
+    assert.equal(overlay.clicks.size, 1)
+
+    player.sourceToken = workingToken
+    player.waitForPlaylist = async () => true
+    client.startSession = async (_source, seconds) => {
+      starts.push(seconds)
+      return { session_id: "retry", playlist_url: "/hls/retry/playlist" }
+    }
+    overlay.tap()
+    await flushMicrotasks()
+
+    assert.deepEqual(starts, [900])
+    assert.equal(overlay.clicks.size, 0)
+    assert.equal(player.isSeeking, true)
+    assert.equal(overlayMessage.textContent, "Seeking...")
+    assert.equal(player.hlsSessionId, "retry")
+    assert.equal(video.src, "/hls/retry/playlist")
+    assert.equal(player.startSecondsValue, 900)
+  })
+}
+
+test("a failed HLS restart retries at the seek queued behind it", async (t) => {
+  const { player, client, overlay } = fixture(t)
+  const starts = []
+  player.isSeeking = true
+  player.pendingSeekSeconds = 950
+  client.startSession = async () => null
+  await client.restart(900)
+  assert.equal(player.pendingSeekSeconds, null)
+
+  client.startSession = async (_source, seconds) => {
+    starts.push(seconds)
+    return { session_id: "retry", playlist_url: "/hls/retry/playlist" }
+  }
+  overlay.tap()
+  await flushMicrotasks()
+  assert.deepEqual(starts, [950])
+})
+
+test("an HLS restart superseded while polling shows no error", async (t) => {
+  const { player, client, overlay, overlayMessage } = fixture(t)
+  player.isSeeking = true
+  player.waitForPlaylist = async () => { player.hlsSessionId = "newer"; return false }
+  await client.restart(900)
+  assert.equal(overlay.clicks.size, 0)
+  assert.notEqual(overlayMessage.textContent, "Stream error. Tap to retry.")
+  assert.equal(player.isSeeking, true)
+})
+
+for (const before of ["hidden", "buffering"]) {
+  test(`the HLS recovery limit shows a tappable retry over a ${before} overlay`, (t) => {
+    const { player, overlay, overlayMessage } = fixture(t)
+    const restarts = []
+    player.reportStall = () => {}
+    player.restartHlsSession = (seconds) => { restarts.push(seconds) }
+    player.streamRecoveryAttempts = 3
+    if (before === "buffering") player.showBufferingOverlay()
+
+    player.handleHlsStall("silent_freeze")
+
+    assert.equal(overlayMessage.textContent, "Stream stalled. Tap to retry.")
+    assert.equal(overlay.classes.has("hidden"), false)
+    assert.equal(overlay.classes.has("pointer-events-none"), false)
+    assert.equal(overlay.clicks.size, 1)
+    assert.deepEqual(restarts, [])
+
+    overlay.tap()
+
+    assert.equal(overlay.clicks.size, 0)
+    assert.equal(player.streamRecoveryAttempts, 1)
+    assert.equal(player.isSeeking, true)
+    assert.equal(overlayMessage.textContent, "Reconnecting...")
+    assert.deepEqual(restarts, [310])
+  })
+}
+
+test("repeated HLS errors and limit hits leave a single retry handler", (t) => {
+  const { player, video, overlay } = fixture(t)
+  let retries = 0
+  player.reportStall = () => {}
+  player.restartHlsSession = () => { retries += 1 }
+  player.streamRecoveryAttempts = 3
+  video.error = { code: 3, message: "decode failed" }
+
+  player.onVideoError({})
+  player.onVideoError({})
+  player.handleHlsStall("silent_freeze")
+  player.handleHlsStall("silent_freeze")
+
+  assert.equal(overlay.clicks.size, 1)
+  overlay.tap()
+  assert.equal(retries, 1)
+  assert.equal(overlay.clicks.size, 0)
+})
+
+test("an HLS media error during playback shows a tappable retry that reloads the session", async (t) => {
+  const { player, video, events, overlay, overlayMessage } = fixture(t)
+  video.error = { code: 3, message: "decode failed" }
+
+  player.onVideoError({})
+
+  assert.equal(overlayMessage.textContent, "Stream error. Tap to retry.")
+  assert.equal(overlay.classes.has("hidden"), false)
+  assert.equal(overlay.classes.has("pointer-events-none"), false)
+  assert.equal(overlay.clicks.size, 1)
+
+  overlay.tap()
+  await flushMicrotasks()
+
+  assert.equal(overlay.classes.has("hidden"), true)
+  assert.equal(overlay.clicks.size, 0)
+  assert.deepEqual(events, ["load", "request-playback"])
+})
+
+for (const reset of ["hide", "seek", "buffering"]) {
+  test(`a stale retry handler is dropped when the overlay moves on: ${reset}`, (t) => {
+    const { player, overlay } = fixture(t)
+    let retries = 0
+    player.showSeekingOverlay("Stream error. Tap to retry.", { force: true })
+    player.setOverlayRetry(() => { retries += 1 })
+    assert.equal(overlay.clicks.size, 1)
+
+    if (reset === "hide") player.hideSeekingOverlay()
+    if (reset === "seek") { player.isSeeking = true; player.showSeekingOverlay("Seeking...") }
+    if (reset === "buffering") player.showBufferingOverlay()
+    overlay.tap()
+
+    assert.equal(overlay.clicks.size, 0)
+    assert.equal(retries, 0)
+  })
+}
+
+test("a reconnect that throws does not surface as an unhandled rejection", async (t) => {
+  const { player } = fixture(t, "mse")
+  const unhandled = []
+  const record = (reason) => { unhandled.push(reason) }
+  process.on("unhandledRejection", record)
+  t.after(() => process.off("unhandledRejection", record))
+  let reconnects = 0
+  player.reportStall = () => {}
+  player.reconnectFromCurrentPosition = async () => { reconnects += 1; throw new Error("Fixture failure") }
+
+  player.handleStreamStall("stall")
+  await flushMicrotasks()
+
+  assert.equal(reconnects, 1)
+  assert.deepEqual(unhandled, [])
+})
+
+test("setting a retry handler replaces the one before it", (t) => {
+  const { player, overlay } = fixture(t)
+  const retries = []
+  player.setOverlayRetry(() => { retries.push("first") })
+  player.setOverlayRetry(() => { retries.push("second") })
+  assert.equal(overlay.clicks.size, 1)
+  overlay.tap()
+  assert.deepEqual(retries, ["second"])
+})
+
+test("the MSE recovery limit after a seek shows its advice and releases the seek bar", (t) => {
+  const { player, overlay, overlayMessage } = fixture(t, "mse")
+  const restarts = []
+  player.knownDuration = 5000
+  player.currentTimeTarget = { textContent: "" }
+  player.updateSeekVisuals = () => {}
+  player.restartPlaybackAt = (seconds) => { restarts.push(seconds) }
+  // Three reconnects of a user seek failed: no playing event cleared the seek.
+  player.isSeeking = true
+  player.pendingSeekSeconds = 450
+  player.streamRecoveryAttempts = 3
+
+  player.handleStreamStall("premature_end")
+
+  assert.equal(overlayMessage.textContent, "Stream stalled. Try seeking to resume.")
+  assert.equal(overlay.classes.has("hidden"), false)
+  // The advice is to seek, so the seek bar under the overlay must stay usable.
+  assert.equal(overlay.classes.has("pointer-events-none"), true)
+  assert.equal(overlay.clicks.size, 0)
+  assert.equal(player.isSeeking, false)
+  assert.equal(player.pendingSeekSeconds, null)
+
+  player.seekToSeconds(700)
+
+  assert.deepEqual(restarts, [700])
+  assert.equal(player.pendingSeekSeconds, null)
 })
 
 test("confirmed HLS playback arms the real silent-freeze watchdog", (t) => {

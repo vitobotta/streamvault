@@ -160,7 +160,11 @@ export class PlaybackRecoveryMonitor {
     if (player.isHls() || player.streamRecoveryActive) return
     if (player.streamRecoveryAttempts >= MAX_RECOVERY_ATTEMPTS) {
       console.warn("Stream recovery limit reached — giving up.")
-      player.showSeekingOverlay("Stream stalled — try seeking to resume.")
+      // A seek that never produced a frame must not keep the seek bar
+      // locked: seeking again is the only way out this message can offer.
+      player.isSeeking = false
+      player.pendingSeekSeconds = null
+      player.showSeekingOverlay("Stream stalled. Try seeking to resume.", { force: true, clickThrough: true })
       return
     }
 
@@ -173,7 +177,7 @@ export class PlaybackRecoveryMonitor {
       player.reconnectDirectPlay()
       return
     }
-    player.reconnectFromCurrentPosition()
+    player.reconnectFromCurrentPosition()?.catch?.((error) => console.warn("Stream reconnect failed:", error))
   }
 
   handleHlsStall(eventType = "hls_stall") {
@@ -181,15 +185,12 @@ export class PlaybackRecoveryMonitor {
     if (player.userPaused || player.isSeeking) return
     if (player.streamRecoveryAttempts >= MAX_RECOVERY_ATTEMPTS) {
       console.warn("HLS recovery limit reached — giving up.")
-      player.showSeekingOverlay("Stream stalled — tap to retry")
-      const overlay = player.seekingOverlayTarget
-      const onRetry = () => {
-        overlay.removeEventListener("click", onRetry)
+      player.showSeekingOverlay("Stream stalled. Tap to retry.", { force: true })
+      player.setOverlayRetry(() => {
         player.hideSeekingOverlay()
         player.streamRecoveryAttempts = 0
         player.handleHlsStall("manual_retry")
-      }
-      overlay.addEventListener("click", onRetry)
+      })
       return
     }
 

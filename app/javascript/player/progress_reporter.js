@@ -70,12 +70,14 @@ export class ProgressReporter {
     const payload = this.payload()
     if (!payload) return
 
-    this.fetcher("/streaming/play/progress", {
+    // Nothing can act on a failed unload save, so it must not surface as an
+    // unhandled rejection either.
+    Promise.resolve(this.fetcher("/streaming/play/progress", {
       method: "PATCH",
       headers: this.headers(),
       body: JSON.stringify(payload),
       keepalive: true
-    })
+    })).catch(() => {})
   }
 
   payload(completed = false) {

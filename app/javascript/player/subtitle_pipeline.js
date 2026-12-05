@@ -144,7 +144,7 @@ export class SubtitlePipeline {
   applyResponse(response, windowStart) {
     if (response.status === 204) {
       this.player.subtitleRetryAfter = 0
-      this.player.subtitleCues = this.player.pruneSubtitleCues(this.player.subtitleCues, this.player.currentPlaybackPosition())
+      this.player.subtitleCues = this.player.pruneSubtitleCues(this.player.subtitleCues, this.pruneReference(windowStart))
       this.player.updateSubtitleOverlay(this.player.currentPlaybackPosition())
       return
     }
@@ -156,9 +156,17 @@ export class SubtitlePipeline {
     }
 
     const incomingCues = this.player.parseWebVtt(response.text, windowStart)
-    this.player.subtitleCues = this.player.mergeSubtitleCues(this.player.subtitleCues, incomingCues, this.player.currentPlaybackPosition())
+    this.player.subtitleCues = this.player.mergeSubtitleCues(this.player.subtitleCues, incomingCues, this.pruneReference(windowStart))
     this.player.subtitleRetryAfter = 0
     this.player.updateSubtitleOverlay(this.player.currentPlaybackPosition())
+  }
+
+  // HLS and remux seeks request the new window before the new session is
+  // installed, so the playhead still names the old position. Pruning against
+  // it alone would drop every cue of a backward seek as already played.
+  pruneReference(windowStart) {
+    const position = this.player.currentPlaybackPosition()
+    return Number.isFinite(windowStart) ? Math.min(position, windowStart) : position
   }
 
   beginPlaybackHold(holdPlayback, loadToken) {

@@ -57,6 +57,9 @@ export function createVideoPlayerHarness() {
     fetch: (...args) => harness.fetchHandler(...args),
     window: { location: { origin: "https://streamvault.test" } }
   })
+  // Picture in picture reads document, window and fetch as globals, so it is
+  // evaluated in the controller's own context, where each test installs them.
+  loadPlayerClass("picture_in_picture.js", "PictureInPicture", context)
   vm.runInContext(
     source.replace("export default class", "globalThis.VideoPlayerController = class"),
     context
