@@ -113,3 +113,23 @@ test("the player view and layout carry no em or en dashes in visible text", () =
   assert.doesNotMatch(visible, /[\u2013\u2014]/)
   assert.doesNotMatch(layout.replace(/<%#.*?%>/gs, ""), /[\u2013\u2014]/)
 })
+
+test("audio and subtitle options say which track is selected", () => {
+  const { context, VideoPlayerController: Controller } = createVideoPlayerHarness()
+  context.document = {
+    ...context.document,
+    createElement: () => ({
+      dataset: {}, attributes: {},
+      setAttribute(name, value) { this.attributes[name] = value }
+    })
+  }
+  const player = new Controller()
+  const build = (selected) => player.trackOptionButton({
+    label: "English", selected, datasetName: "audioStream", datasetValue: 1,
+    action: "click->video-player#selectAudioTrack"
+  })
+
+  assert.equal(build(true).attributes["aria-pressed"], "true")
+  assert.equal(build(false).attributes["aria-pressed"], "false")
+  assert.equal(build(true).dataset.audioStream, "1")
+})

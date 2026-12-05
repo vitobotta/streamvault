@@ -2719,6 +2719,8 @@ export default class extends Controller {
     button.className = `block w-full text-left px-2 py-1.5 rounded transition-colors ${selected ? "bg-sv-accent text-white" : "hover:bg-sv-surface-hover text-sv-text-muted hover:text-white"}`
     button.dataset[datasetName] = datasetValue?.toString() || ""
     button.dataset.action = action
+    // The highlight is colour only; this tells a screen reader which track is on.
+    button.setAttribute("aria-pressed", selected ? "true" : "false")
     button.textContent = label
     return button
   }
