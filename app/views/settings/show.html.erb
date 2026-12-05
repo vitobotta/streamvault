@@ -19,7 +19,7 @@
   <div class="max-w-3xl min-w-0">
     <%= form_with model: @user, url: settings_path, method: :patch, class: "space-y-5" do |f| %>
       <% if @user.errors.any? %>
-        <div class="flash-alert">
+        <div class="flash-alert" role="alert">
           <ul class="list-disc list-inside space-y-0.5">
             <% @user.errors.full_messages.each do |msg| %>
               <li><%= msg %></li>
@@ -82,7 +82,7 @@
 
         <div class="border-t border-white/8 pt-6">
           <%= f.label :realdebrid_api_key, "RealDebrid API key", class: "field-label" %>
-          <%= f.password_field :realdebrid_api_key, class: "input-field", placeholder: @user.has_realdebrid_key? ? "Enter a new key to replace the saved one" : "Paste your RealDebrid API key", value: "" %>
+          <%= f.password_field :realdebrid_api_key, class: "input-field", autocomplete: "off", placeholder: @user.has_realdebrid_key? ? "Enter a new key to replace the saved one" : "Paste your RealDebrid API key", value: "" %>
           <p class="field-hint">
             Create a key at
             <a href="https://real-debrid.com/apitoken" target="_blank" rel="noopener" class="text-iris-300 underline underline-offset-2">real-debrid.com/apitoken</a>.
@@ -101,7 +101,7 @@
 
         <div class="mt-7 border-t border-white/8 pt-6">
           <%= f.label :torbox_api_key, "TorBox API key", class: "field-label" %>
-          <%= f.password_field :torbox_api_key, class: "input-field", placeholder: @user.has_torbox_key? ? "Enter a new key to replace the saved one" : "Paste your TorBox API key", value: "" %>
+          <%= f.password_field :torbox_api_key, class: "input-field", autocomplete: "off", placeholder: @user.has_torbox_key? ? "Enter a new key to replace the saved one" : "Paste your TorBox API key", value: "" %>
           <p class="field-hint">
             Create a key at
             <a href="https://torbox.app/settings" target="_blank" rel="noopener" class="text-iris-300 underline underline-offset-2">torbox.app/settings</a>.
@@ -220,7 +220,8 @@
       </section>
 
       <div class="flex flex-wrap items-center gap-4 pt-2">
-        <%= f.submit "Save changes", class: "btn-primary cursor-pointer" %>
+        <%# Saving can wait on the debrid services while the keys are verified. %>
+        <%= f.submit "Save changes", class: "btn-primary cursor-pointer", data: { page_loader: "form", page_loader_message: "Saving..." } %>
         <p class="text-xs text-ink-400">Changes apply to this account immediately.</p>
       </div>
     <% end %>
