@@ -23,6 +23,9 @@
   # Rails sit under an h2, so their cards default to h3. Grid pages have only
   # the page h1 above the cards and pass :h2.
   heading = local_assigns.fetch(:heading, :h3)
+  # Ordered lists (playlists) pass the paths that move a card one place.
+  move_earlier_path = local_assigns[:move_earlier_path]
+  move_later_path = local_assigns[:move_later_path]
 %>
 <article class="poster-card group"
          <% if preview_path.present? %>
@@ -31,11 +34,15 @@
            data-action="pointerenter->content-preview#enter pointerleave->content-preview#leave"
          <% end %>>
   <%= link_to link_path, class: "block", data: { page_loader: "link" }, aria: { label: play_label } do %>
-    <div class="poster-card__art <%= 'poster-card__art--fallback' if poster_url.blank? %>">
+    <%# A poster that fails to load falls back to the same tile as a title without artwork. %>
+    <div class="poster-card__art <%= 'poster-card__art--fallback' if poster_url.blank? %>"
+         data-controller="poster" data-poster-missing-class="poster-card__art--fallback">
       <% if poster_url.present? %>
         <img src="<%= poster_url_for(poster_url) %>" alt="<%= title %>"
              <% if priority %>loading="eager" fetchpriority="high"<% else %>loading="lazy"<% end %>
-             decoding="async">
+             decoding="async"
+             data-poster-target="image" data-action="error->poster#missing">
+        <span class="poster-card__initial" aria-hidden="true" data-poster-target="placeholder" hidden><%= title.to_s[0].to_s.upcase %></span>
       <% else %>
         <span class="poster-card__initial" aria-hidden="true"><%= title.to_s[0].to_s.upcase %></span>
       <% end %>
@@ -60,7 +67,7 @@
     </div>
   <% end %>
 
-  <% if controls.present? || remove_path.present? || watch_path.present? || preview_path.present? %>
+  <% if controls.present? || remove_path.present? || watch_path.present? || preview_path.present? || move_earlier_path.present? || move_later_path.present? %>
     <div class="poster-card__controls">
       <% if preview_path.present? %>
         <button type="button" class="card-action card-action--info"
@@ -87,6 +94,16 @@
       <% if controls.present? %>
         <%= button_to collection_path, method: :patch, params: { list: controls.to_s, active: false, collection_entry: { imdb_id: imdb_id } }, class: "card-action card-action--danger", title: "Remove", aria: { label: "Remove #{title} from #{controls}" } do %>
           <%= icon :x %>
+        <% end %>
+      <% end %>
+      <% if move_earlier_path.present? %>
+        <%= button_to move_earlier_path, method: :patch, params: { direction: "up" }, class: "card-action", title: "Move earlier", aria: { label: "Move #{title} earlier" } do %>
+          <%= icon :chevron_left %>
+        <% end %>
+      <% end %>
+      <% if move_later_path.present? %>
+        <%= button_to move_later_path, method: :patch, params: { direction: "down" }, class: "card-action", title: "Move later", aria: { label: "Move #{title} later" } do %>
+          <%= icon :chevron_right %>
         <% end %>
       <% end %>
       <% if remove_path.present? %>

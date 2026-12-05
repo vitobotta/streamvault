@@ -1,0 +1,9 @@
+<%# Shown wherever playback is offered to an account that has no way to play:
+    no key of its own, no team key, and no provider that carries one. %>
+<div class="notice-bar <%= local_assigns[:css] %>">
+  <%= icon :lock, css: "w-4 h-4 shrink-0 text-iris-300" %>
+  <p>
+    Streaming needs a debrid API key, RealDebrid or TorBox.
+    <%= link_to "Add it in Settings", settings_path %> to enable playback, or ask an administrator for a team key.
+  </p>
+</div>

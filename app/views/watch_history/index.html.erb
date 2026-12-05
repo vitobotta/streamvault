@@ -44,13 +44,15 @@
                     class: "absolute inset-0", data: { page_loader: "link" }, aria: { label: entry.title } do %>
           <span class="sr-only">Open <%= entry.title %></span>
         <% end %>
-        <% if entry.poster_url.present? %>
-          <img src="<%= poster_url_for(entry.poster_url) %>" alt="" loading="lazy" class="row-item__thumb pointer-events-none">
-        <% else %>
-          <div class="row-item__thumb bg-ink-850 grid place-items-center pointer-events-none">
+        <span class="contents" data-controller="poster">
+          <% if entry.poster_url.present? %>
+            <img src="<%= poster_url_for(entry.poster_url) %>" alt="" loading="lazy" class="row-item__thumb pointer-events-none"
+                 data-poster-target="image" data-action="error->poster#missing">
+          <% end %>
+          <div class="row-item__thumb bg-ink-850 grid place-items-center pointer-events-none" data-poster-target="placeholder" <%= "hidden" if entry.poster_url.present? %>>
             <span class="text-ink-400"><%= icon :history, css: "w-4 h-4" %></span>
           </div>
-        <% end %>
+        </span>
 
         <div class="min-w-0 flex-1">
           <% label = entry.episode? ? Playback::EpisodeLabel.split(entry.title) : nil %>

@@ -15,16 +15,7 @@ class ContentController < ApplicationController
     meta_result = catalog.metadata(@imdb_id, @type)
     @metadata = meta_result.success? ? meta_result.data : nil
 
-    if @type != "show"
-      content_title = @metadata&.dig(:title)
-      streams_result = AvailableStreamsService.new(current_user).call(
-        imdb_id: @imdb_id,
-        type: @type,
-        title: content_title
-      )
-      @streams = streams_result.success? ? streams_result.data : []
-      @streams_error = streams_result.failure? ? streams_result.error_message : nil
-    end
+    load_streams(type: @type, title: @metadata&.dig(:title)) if @type != "show"
 
     @collection_entry = current_user.collection_entries.find_by(imdb_id: @imdb_id)
     @in_library = @collection_entry&.library? || false
@@ -122,21 +113,25 @@ class ContentController < ApplicationController
       episode_title: @episode_title
     )
 
-    filter_title = "#{@show_title} #{@episode_title}"
-    streams_result = AvailableStreamsService.new(current_user).call(
-      imdb_id: @imdb_id,
-      type: "show",
-      season: @season,
-      episode: @episode,
-      title: filter_title
-    )
-    @streams = streams_result.success? ? streams_result.data : []
-    @streams_error = streams_result.failure? ? streams_result.error_message : nil
+    load_streams(type: "show", season: @season, episode: @episode, title: "#{@show_title} #{@episode_title}")
 
     render layout: false
   end
 
   private
+
+  # An account with no way to play (no key of its own, no team key, no
+  # provider that carries one) is not shown a list of releases whose every
+  # "Watch" button ends on the settings page. The providers are not asked at
+  # all, and the view says what is missing instead.
+  def load_streams(**lookup)
+    @streams = []
+    return unless debrid_access_configured?
+
+    result = AvailableStreamsService.new(current_user).call(imdb_id: @imdb_id, **lookup)
+    @streams = result.data if result.success?
+    @streams_error = result.error_message if result.failure?
+  end
 
   # Library cards read this stored total instead of calling the catalogue on
   # every page load. The series page is the authoritative place to refresh it.

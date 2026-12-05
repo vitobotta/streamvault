@@ -26,9 +26,13 @@
 
       <div class="detail-hero__inner">
         <div class="order-2 md:order-1">
-          <div class="detail-poster">
+          <div class="detail-poster" data-controller="poster">
             <% if @metadata[:poster_url].present? %>
-              <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster">
+              <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster"
+                   data-poster-target="image" data-action="error->poster#missing">
+              <div class="grid h-full place-items-center bg-ink-850" data-poster-target="placeholder" hidden>
+                <span class="poster-card__initial" aria-hidden="true"><%= @metadata[:title].to_s[0].to_s.upcase %></span>
+              </div>
             <% else %>
               <div class="grid h-full place-items-center bg-ink-850">
                 <span class="poster-card__initial"><%= @metadata[:title].to_s[0].to_s.upcase %></span>
@@ -228,7 +232,9 @@
           <% end %>
         </div>
 
-        <% if @streams_error.present? %>
+        <% if !debrid_access_configured? %>
+          <%= render "shared/debrid_notice" %>
+        <% elsif @streams_error.present? %>
           <div class="panel panel-pad">
             <p class="text-sm text-gold-400"><%= @streams_error %></p>
             <p class="mt-1.5 text-xs text-ink-400">If this persists, the stream provider may be blocking this server's IP. Consider setting <code class="text-ink-200">TORRENTIO_PROXY</code> or <code class="text-ink-200">TORRENTIO_API_BASE_URL</code>.</p>
@@ -262,11 +268,6 @@
         <% else %>
           <div class="panel panel-pad text-center">
             <p class="text-sm text-ink-200">No releases found for this title.</p>
-            <% unless current_user.debrid_configured? %>
-              <p class="mt-1.5 text-xs text-ink-400">
-                Add a RealDebrid or TorBox API key in <%= link_to "Settings", settings_path, class: "text-iris-300 underline underline-offset-2" %> to enable streaming.
-              </p>
-            <% end %>
           </div>
         <% end %>
       </section>

@@ -502,6 +502,31 @@ RSpec.describe "Streaming", type: :request do
   describe "GET /streaming/:id" do
     before { sign_in user }
 
+    it "names the title in the page title and keeps the player out of search indexes" do
+      playback = signed_playback_for(user, filename: "Inception.mp4", title: "Inception")
+
+      get streaming_path("play", playback: playback)
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("title").text).to eq("Inception · StreamVault")
+      expect(page.at_css('meta[name="robots"]')["content"]).to eq("noindex, nofollow")
+    end
+
+    it "shows a message carried into the player, such as a next episode that could not be found" do
+      playback = signed_playback_for(user, imdb_id: "tt0903747", type: "show", season: 1, episode: 1,
+                                           filename: "episode.mp4", title: "Breaking Bad")
+      sequence = instance_double(Playback::EpisodeSequence)
+      allow(Playback::EpisodeSequence).to receive(:new).and_return(sequence)
+      allow(sequence).to receive(:next_episode_after)
+        .and_return(ServiceResult.failure("Could not load the next episode.", :lookup_failed))
+
+      get resume_streaming_index_path(after: playback)
+      follow_redirect!
+
+      alert = Nokogiri::HTML(response.body).at_css('[role="alert"]')
+      expect(alert.text).to include("Could not load the next episode.")
+    end
+
     it "renders the player from a signed playback descriptor without exposing the source URL" do
       playback = signed_playback_for(
         user,

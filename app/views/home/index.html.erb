@@ -26,14 +26,8 @@
   </section>
 <% end %>
 
-<% if current_user.debrid_credentials.empty? %>
-  <div class="notice-bar mb-8">
-    <%= icon :lock, css: "w-4 h-4 shrink-0 text-iris-300" %>
-    <p>
-      Streaming needs a debrid API key, RealDebrid or TorBox.
-      <%= link_to "Add it in Settings", settings_path %> to enable playback, or ask an administrator for a team key.
-    </p>
-  </div>
+<% unless debrid_access_configured? %>
+  <%= render "shared/debrid_notice", css: "mb-8" %>
 <% end %>
 
 <% if @continue_watching.any? %>
