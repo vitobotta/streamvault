@@ -19,6 +19,9 @@ test("stream_error records bytes read, the error message and the read pause", as
   const { harness, context, VideoPlayerController, timeRanges } = createVideoPlayerHarness()
   context.setTimeout = () => 0
   context.clearTimeout = () => {}
+  // A fixed clock: the read loop counts a capacity wait of 5 ms or more as a
+  // read pause, and on a busy machine the awaited stub alone can take that long.
+  context.Date = class extends Date { static now() { return 1_000 } }
   const chunks = [new Uint8Array([1, 2, 3, 4]), new Uint8Array([5, 6, 7, 8])]
   harness.fetchHandler = async () => ({
     ok: true,
