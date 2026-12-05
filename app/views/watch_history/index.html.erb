@@ -1,3 +1,4 @@
+<% content_for :title, "Watch history · StreamVault" %>
 <div class="mb-8 flex flex-col gap-5 md:mb-10 md:flex-row md:items-end md:justify-between">
   <div>
     <p class="kicker mb-2.5">Activity</p>
@@ -37,21 +38,25 @@
   <div class="row-list">
     <% @entries.each do |entry| %>
       <div class="row-item group">
-        <%= link_to content_path(type: entry.episode? ? "show" : "movie", imdb_id: entry.imdb_id, season: entry.season_number, episode: entry.episode_number),
+        <%# An episode row lands on that episode's row of the series page. %>
+        <%= link_to content_path(type: entry.episode? ? "show" : "movie", imdb_id: entry.imdb_id, season: entry.season_number, episode: entry.episode_number,
+                                 anchor: (entry.episode? ? "episode-#{entry.season_number}-#{entry.episode_number}" : nil)),
                     class: "absolute inset-0", data: { page_loader: "link" }, aria: { label: entry.title } do %>
           <span class="sr-only">Open <%= entry.title %></span>
         <% end %>
-        <% if entry.poster_url.present? %>
-          <img src="<%= poster_url_for(entry.poster_url) %>" alt="" loading="lazy" class="row-item__thumb pointer-events-none">
-        <% else %>
-          <div class="row-item__thumb bg-ink-850 grid place-items-center pointer-events-none">
+        <span class="contents" data-controller="poster">
+          <% if entry.poster_url.present? %>
+            <img src="<%= poster_url_for(entry.poster_url) %>" alt="" loading="lazy" class="row-item__thumb pointer-events-none"
+                 data-poster-target="image" data-action="error->poster#missing">
+          <% end %>
+          <div class="row-item__thumb bg-ink-850 grid place-items-center pointer-events-none" data-poster-target="placeholder" <%= "hidden" if entry.poster_url.present? %>>
             <span class="text-ink-400"><%= icon :history, css: "w-4 h-4" %></span>
           </div>
-        <% end %>
+        </span>
 
         <div class="min-w-0 flex-1">
           <% label = entry.episode? ? Playback::EpisodeLabel.split(entry.title) : nil %>
-          <h3 class="text-sm font-medium text-ink-100 truncate"><%= label&.dig(:episode_title) || label&.dig(:show_title) || entry.title %></h3>
+          <h2 class="text-sm font-medium text-ink-100 truncate"><%= label&.dig(:episode_title) || label&.dig(:show_title) || entry.title %></h2>
           <% if label&.dig(:episode_title).present? && label[:show_title].present? %>
             <p class="mt-0.5 truncate text-xs text-ink-400"><%= label[:show_title] %></p>
           <% end %>

@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
 class SearchController < ApplicationController
+  MAX_QUERY_LENGTH = 120
+
   before_action :authenticate_user!
 
   def index
-    @query = params[:q]
+    # A title is never this long; the cap keeps a pasted page out of the
+    # upstream URL and the cache key.
+    @query = params[:q].to_s.strip.first(MAX_QUERY_LENGTH).presence
 
     if @query.present?
       catalog = Catalog::CinemetaClient.new

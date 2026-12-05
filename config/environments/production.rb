@@ -30,7 +30,7 @@ Rails.application.configure do
   end
 
   # Assume all access to the app is happening through a SSL-terminating
-  # reverse proxy (Caddy / kamal-proxy), so request.ssl? reflects the
+  # reverse proxy (Caddy, nginx, Traefik), so request.ssl? reflects the
   # upstream scheme even though Rails sees plain HTTP on the socket.
   # Set ASSUME_SSL=false when Rails is reached directly rather than through a
   # proxy that speaks X-Forwarded-Proto.
@@ -64,21 +64,37 @@ Rails.application.configure do
   config.cache_store = :solid_cache_store
   config.active_job.queue_adapter = :solid_queue
 
-  # Ignore bad email addresses and do not raise email delivery errors.
-  # Set this to true and configure the email server for immediate delivery to raise delivery errors.
-  # config.action_mailer.raise_delivery_errors = false
+  # Mail is optional and used only for password reset. It is on when
+  # SMTP_ADDRESS is set; otherwise nothing is sent, the reset pages redirect to
+  # sign-in, and an administrator resets passwords with
+  # `bin/rails "admin:reset_password[email]"`.
+  smtp_address = ENV["SMTP_ADDRESS"].to_s.strip
+  config.x.password_reset_enabled = smtp_address.present?
+  if smtp_address.present?
+    config.action_mailer.delivery_method = :smtp
+    config.action_mailer.smtp_settings = {
+      address: smtp_address,
+      port: Integer(ENV.fetch("SMTP_PORT", "587"), exception: false) || 587,
+      user_name: ENV["SMTP_USERNAME"].presence,
+      password: ENV["SMTP_PASSWORD"].presence,
+      authentication: ENV["SMTP_USERNAME"].present? ? :plain : nil,
+      enable_starttls_auto: true,
+      open_timeout: 5,
+      read_timeout: 10
+    }.compact
+  else
+    # No relay: never try localhost:25 from inside the container.
+    config.action_mailer.perform_deliveries = false
+  end
+  # Devise delivers inline; a relay outage must not turn the request into a 500.
+  config.action_mailer.raise_delivery_errors = false
 
-  # Set host to be used by links generated in mailer templates.
-  config.action_mailer.default_url_options = { host: "example.com" }
-
-  # Specify outgoing SMTP server. Remember to add smtp/* credentials via bin/rails credentials:edit.
-  # config.action_mailer.smtp_settings = {
-  #   user_name: Rails.application.credentials.dig(:smtp, :user_name),
-  #   password: Rails.application.credentials.dig(:smtp, :password),
-  #   address: "smtp.example.com",
-  #   port: 587,
-  #   authentication: :plain
-  # }
+  # Links in mail point at the public host. Mail is never sent without one in
+  # practice, but keep a harmless default rather than a third-party domain.
+  config.action_mailer.default_url_options = {
+    host: ENV["APP_DOMAIN"].presence || "localhost",
+    protocol: config.force_ssl ? "https" : "http"
+  }
 
   # Enable locale fallbacks for I18n (makes lookups for any locale fall back to
   # the I18n.default_locale when a translation cannot be found).
@@ -90,11 +106,9 @@ Rails.application.configure do
   # Only use :id for inspections in production.
   config.active_record.attributes_for_inspect = [ :id ]
 
- # Enable DNS rebinding protection. When APP_DOMAIN is set, only
- # requests with that Host header are allowed. The health check
- # endpoint is always excluded so Kamal deploy probes work.
- if ENV["APP_DOMAIN"].present?
-   config.hosts << ENV["APP_DOMAIN"]
- end
- config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
+  # Enable DNS rebinding protection. When APP_DOMAIN is set, only requests
+  # with that Host header are allowed. The health check endpoint is always
+  # excluded so container health probes work.
+  config.hosts << ENV["APP_DOMAIN"] if ENV["APP_DOMAIN"].present?
+  config.host_authorization = { exclude: ->(request) { request.path == "/up" } }
 end

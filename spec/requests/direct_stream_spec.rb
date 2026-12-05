@@ -19,7 +19,9 @@ RSpec.describe "DirectStream", type: :request do
 
       get direct_stream_path, params: { source: source_token }
 
-      expect(response).to redirect_to(new_user_session_path)
+      # A live (streaming) controller answers 401: the player fetches this
+      # URL, and Devise's redirect cannot be thrown from the streaming thread.
+      expect(response).to have_http_status(:unauthorized)
     end
 
     it "rejects a missing or tampered source token" do

@@ -40,6 +40,10 @@ RSpec.describe "Streaming", type: :request do
     context "when authenticated with RealDebrid key" do
       before { sign_in user }
 
+      def selection_token(owner: user, imdb_id: "tt1375666", type: "movie", **stream)
+        StreamSelection.issue(user: owner, stream: stream, imdb_id: imdb_id, type: type)
+      end
+
       it "starts a stream and redirects to player page" do
         stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
           .to_return(
@@ -88,8 +92,10 @@ RSpec.describe "Streaming", type: :request do
           imdb_id: "tt1375666",
           type: "movie",
           title: "Inception",
-          resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
-          filename: "Inception.mp4"
+          selection: selection_token(
+            resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
+            filename: "Inception.mp4"
+          )
         }
 
         expect_playback_redirect(
@@ -131,10 +137,12 @@ RSpec.describe "Streaming", type: :request do
           type: "movie",
           title: "Inception",
           duration: 8_880,
-          resolve_url: selected_url,
-          filename: "Inception4K.mkv",
-          raw_size: 92_898_311_496,
-          video_codec: "hevc"
+          selection: selection_token(
+            resolve_url: selected_url,
+            filename: "Inception4K.mkv",
+            raw_size: 92_898_311_496,
+            video_codec: "hevc"
+          )
         }
 
         expect_playback_redirect(
@@ -147,6 +155,57 @@ RSpec.describe "Streaming", type: :request do
           direct_play_hint: true
         )
         expect(WebMock).not_to have_requested(:get, selected_url)
+      end
+
+      it "ignores a client-supplied resolve URL and picks a listed release itself" do
+        stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
+          .to_return(status: 200, body: { "meta" => { "id" => "tt1375666", "name" => "Inception" } }.to_json,
+                     headers: { "Content-Type" => "application/json" })
+        stub_request(:get, %r{torrentio\.strem\.fun/([^/]+/)?stream/movie/tt1375666\.json})
+          .to_return(
+            status: 200,
+            body: {
+              "streams" => [
+                { "title" => "Inception ENG 1080p", "url" => "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4", "behaviorHints" => { "filename" => "Inception.mp4" } }
+              ]
+            }.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+        stub_request(:get, "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4")
+          .to_return(status: 302, headers: { "Location" => "https://download.real-debrid.com/d/file123/Inception.mp4" })
+
+        post streaming_index_path, params: {
+          imdb_id: "tt1375666", type: "movie", title: "Inception",
+          resolve_url: "https://api.real-debrid.com/rest/1.0/user", filename: "user.mp4"
+        }
+
+        expect(WebMock).not_to have_requested(:get, "https://api.real-debrid.com/rest/1.0/user")
+        expect_playback_redirect(
+          user: user,
+          source_url: "https://download.real-debrid.com/d/file123/Inception.mp4",
+          filename: "Inception.mp4",
+          content_ref: { imdb_id: "tt1375666", type: "movie", season: nil, episode: nil },
+          title: "Inception",
+          duration: 0
+        )
+      end
+
+      it "rejects a selection sealed for another title, another account, or tampered with" do
+        url = "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4"
+        tokens = [
+          selection_token(imdb_id: "tt0000001", resolve_url: url, filename: "Other.mp4"),
+          selection_token(owner: create(:user), resolve_url: url, filename: "Inception.mp4"),
+          "#{selection_token(resolve_url: url, filename: 'Inception.mp4')}x",
+          "not-a-token"
+        ]
+
+        tokens.each do |token|
+          post streaming_index_path, params: { imdb_id: "tt1375666", type: "movie", title: "Inception", selection: token }
+
+          expect(response).to redirect_to(root_path)
+          expect(flash[:alert]).to include("expired")
+        end
+        expect(WebMock).not_to have_requested(:get, url)
       end
 
       it "prefers saved progress duration over metadata runtime" do
@@ -166,8 +225,10 @@ RSpec.describe "Streaming", type: :request do
           imdb_id: "tt1375666",
           type: "movie",
           title: "Inception",
-          resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
-          filename: "Inception.mp4"
+          selection: selection_token(
+            resolve_url: "https://torrentio.strem.fun/resolve/realdebrid/test_key/abc123/null/0/Inception.mp4",
+            filename: "Inception.mp4"
+          )
         }
 
         expect_playback_redirect(
@@ -440,6 +501,31 @@ RSpec.describe "Streaming", type: :request do
 
   describe "GET /streaming/:id" do
     before { sign_in user }
+
+    it "names the title in the page title and keeps the player out of search indexes" do
+      playback = signed_playback_for(user, filename: "Inception.mp4", title: "Inception")
+
+      get streaming_path("play", playback: playback)
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("title").text).to eq("Inception · StreamVault")
+      expect(page.at_css('meta[name="robots"]')["content"]).to eq("noindex, nofollow")
+    end
+
+    it "shows a message carried into the player, such as a next episode that could not be found" do
+      playback = signed_playback_for(user, imdb_id: "tt0903747", type: "show", season: 1, episode: 1,
+                                           filename: "episode.mp4", title: "Breaking Bad")
+      sequence = instance_double(Playback::EpisodeSequence)
+      allow(Playback::EpisodeSequence).to receive(:new).and_return(sequence)
+      allow(sequence).to receive(:next_episode_after)
+        .and_return(ServiceResult.failure("Could not load the next episode.", :lookup_failed))
+
+      get resume_streaming_index_path(after: playback)
+      follow_redirect!
+
+      alert = Nokogiri::HTML(response.body).at_css('[role="alert"]')
+      expect(alert.text).to include("Could not load the next episode.")
+    end
 
     it "renders the player from a signed playback descriptor without exposing the source URL" do
       playback = signed_playback_for(

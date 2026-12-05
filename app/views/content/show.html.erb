@@ -1,18 +1,8 @@
+<% content_for :title, "#{@metadata ? @metadata[:title] : "Title not found"} · StreamVault" %>
 <%
-  # Back link: build it from known internal routes rather than the raw Referer,
-  # which is attacker-controlled and would render an off-site link.
-  back_target =
-    if request.referer&.include?("/search")
-      [search_index_path, "Back to search"]
-    elsif request.referer&.include?("/library")
-      [library_index_path, "Back to library"]
-    elsif request.referer&.include?("/wishlist")
-      [wishlist_index_path, "Back to wishlist"]
-    elsif request.referer&.include?("/watch_history")
-      [watch_history_index_path, "Back to history"]
-    else
-      [root_path, "Back to home"]
-    end
+  # Back link: an internal route chosen from the Referer (NavigationHelper),
+  # never the Referer itself.
+  back_target = content_back_link
 
   collection_params = if @metadata
     { collection_entry: { content_type: @type, imdb_id: @imdb_id, title: @metadata[:title], poster_url: @metadata[:poster_url], year: @metadata[:year]&.to_i } }.to_query
@@ -20,6 +10,9 @@
 
   # Highest-confidence source: RealDebrid-cached first, then compatibility.
   best_stream = @streams.present? ? @streams.max_by { |s| [s[:rd_plus] ? 1 : 0, s[:compatibility_score].to_i] } : nil
+  movie_play_params = if @metadata
+    { imdb_id: @imdb_id, type: @type, title: @metadata[:title], poster_url: @metadata[:poster_url], duration: @metadata[:runtime_seconds] }
+  end
 
 %>
 
@@ -33,9 +26,13 @@
 
       <div class="detail-hero__inner">
         <div class="order-2 md:order-1">
-          <div class="detail-poster">
+          <div class="detail-poster" data-controller="poster">
             <% if @metadata[:poster_url].present? %>
-              <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster">
+              <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster"
+                   data-poster-target="image" data-action="error->poster#missing">
+              <div class="grid h-full place-items-center bg-ink-850" data-poster-target="placeholder" hidden>
+                <span class="poster-card__initial" aria-hidden="true"><%= @metadata[:title].to_s[0].to_s.upcase %></span>
+              </div>
             <% else %>
               <div class="grid h-full place-items-center bg-ink-850">
                 <span class="poster-card__initial"><%= @metadata[:title].to_s[0].to_s.upcase %></span>
@@ -114,7 +111,7 @@
           <div class="mt-7 flex flex-wrap items-center gap-2.5">
             <% if @type != "show" && best_stream.present? %>
               <%= button_to streaming_index_path,
-                            params: { imdb_id: @imdb_id, type: @type, title: @metadata[:title], poster_url: @metadata[:poster_url], duration: @metadata[:runtime_seconds], resolve_url: best_stream[:resolve_url], filename: best_stream[:filename], raw_size: best_stream[:raw_size], video_codec: best_stream[:video_codec], compatibility_score: best_stream[:compatibility_score] },
+                            params: movie_play_params.merge(selection: stream_selection_token(best_stream, movie_play_params)),
                             class: "btn-primary btn-lg",
                             data: { page_loader: "stream" } do %>
                 <%= icon :play, css: "w-4 h-4" %>
@@ -189,6 +186,8 @@
                 <span><%= @series_watched ? "Series watched" : "Mark series watched" %></span>
               <% end %>
             <% end %>
+            <%# Live region for a failed Library or Wishlist toggle (toggle_button_controller). %>
+            <p class="collection-status" role="status" data-collection-status></p>
           </div>
 
           <details class="mt-4">
@@ -209,7 +208,7 @@
                 <input type="hidden" name="playlist_item[title]" value="<%= @metadata[:title] %>">
                 <input type="hidden" name="playlist_item[poster_url]" value="<%= @metadata[:poster_url] %>">
                 <input type="hidden" name="playlist_item[year]" value="<%= @metadata[:year] %>">
-                <input type="text" name="playlist[name]" class="input-field" placeholder="New playlist name" maxlength="80" required>
+                <input type="text" name="playlist[name]" class="input-field" placeholder="New playlist name" aria-label="New playlist name" maxlength="80" required>
                 <button type="submit" class="btn-secondary whitespace-nowrap text-sm">Create &amp; add</button>
               <% end %>
             </div>
@@ -233,7 +232,9 @@
           <% end %>
         </div>
 
-        <% if @streams_error.present? %>
+        <% if !debrid_access_configured? %>
+          <%= render "shared/debrid_notice" %>
+        <% elsif @streams_error.present? %>
           <div class="panel panel-pad">
             <p class="text-sm text-gold-400"><%= @streams_error %></p>
             <p class="mt-1.5 text-xs text-ink-400">If this persists, the stream provider may be blocking this server's IP. Consider setting <code class="text-ink-200">TORRENTIO_PROXY</code> or <code class="text-ink-200">TORRENTIO_API_BASE_URL</code>.</p>
@@ -244,7 +245,6 @@
             ordered_streams = @streams.sort_by { |s| [s[:rd_plus] ? 0 : 1, -s[:compatibility_score].to_i] }
             visible_streams = ordered_streams.first(6)
             hidden_streams = ordered_streams.drop(6)
-            movie_play_params = { imdb_id: @imdb_id, type: @type, title: @metadata[:title], poster_url: @metadata[:poster_url], duration: @metadata[:runtime_seconds] }
           %>
           <div class="source-list">
             <% visible_streams.each do |stream| %>
@@ -268,11 +268,6 @@
         <% else %>
           <div class="panel panel-pad text-center">
             <p class="text-sm text-ink-200">No releases found for this title.</p>
-            <% unless current_user.debrid_configured? %>
-              <p class="mt-1.5 text-xs text-ink-400">
-                Add a RealDebrid or TorBox API key in <%= link_to "Settings", settings_path, class: "text-iris-300 underline underline-offset-2" %> to enable streaming.
-              </p>
-            <% end %>
           </div>
         <% end %>
       </section>
@@ -328,6 +323,15 @@
           <% end %>
         </div>
 
+        <% if season_episodes.empty? %>
+          <div class="empty">
+            <p class="kicker">Nothing here</p>
+            <p class="empty__title">No episodes listed for season <%= @selected_season %>.</p>
+            <% if seasons.any? %>
+              <p class="empty__text">Pick another season above.</p>
+            <% end %>
+          </div>
+        <% else %>
         <div class="row-list" data-controller="episode-picker"
              data-episode-picker-url-value="<%= episode_streams_path(type: @type, imdb_id: @imdb_id) %>">
           <% season_episodes.each do |ep| %>
@@ -387,6 +391,15 @@
               </div>
             </div>
           <% end %>
+        </div>
+        <% end %>
+      </section>
+    <% elsif @type == "show" %>
+      <section class="mt-9">
+        <div class="empty">
+          <p class="kicker">Episodes</p>
+          <p class="empty__title">No episodes listed for this series yet.</p>
+          <p class="empty__text">The catalogue has no episode list for it right now. Check back later.</p>
         </div>
       </section>
     <% end %>

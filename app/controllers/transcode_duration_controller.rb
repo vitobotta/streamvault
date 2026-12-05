@@ -9,7 +9,7 @@ class TranscodeDurationController < ApplicationController
 
   before_action :authenticate_user!
 
-  # GET /transcode/duration?url=... — probe file duration via ffprobe
+  # GET /transcode/duration?source=... — probe file duration via ffprobe
   def show
     source = resolved_source
 

@@ -9,15 +9,18 @@
 # The app is available at http://localhost:${PORT:-3000}.
 # First run creates the database automatically (db:prepare).
 #
-# Create an admin user:
+# Create the first account, then make it an administrator:
 #   docker compose exec web bin/rails c
-#   > User.create!(email: "you@example.com", password: "password", password_confirmation: "password")
+#   > User.create!(email: "you@example.com", password: "<a long password>")
+#   docker compose exec web bin/rails admin:promote
 #
 # Containers restart automatically and survive system reboots
 # (restart: unless-stopped + Docker's systemd service).
 
 services:
   web:
+    # One image, built once and shared with the worker below.
+    image: streamvault:local
     build:
       context: .
     env_file: .env
@@ -27,8 +30,14 @@ services:
       RAILS_ENV: production
       DATABASE_URL: postgres://${POSTGRES_USER:-streamvault}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-streamvault}
       # Background jobs run in the `worker` service below, so the web
-      # container must not start its own Solid Queue supervisor.
-      SOLID_QUEUE_IN_PUMA: "false"
+      # container does not start its own Solid Queue supervisor unless .env
+      # asks for it.
+      SOLID_QUEUE_IN_PUMA: "${SOLID_QUEUE_IN_PUMA:-false}"
+      # Thruster (the HTTP proxy in front of Puma) cuts a response that is
+      # still being written after 30 seconds by default, which ends every
+      # stream. 0 disables both deadlines.
+      HTTP_WRITE_TIMEOUT: "${HTTP_WRITE_TIMEOUT:-0}"
+      HTTP_IDLE_TIMEOUT: "${HTTP_IDLE_TIMEOUT:-0}"
       # Both default to true, which is right behind a TLS-terminating proxy.
       # Set both to false in .env to serve plain HTTP on a trusted network.
       FORCE_SSL: "${FORCE_SSL:-true}"
@@ -36,13 +45,19 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # /up answers once the database is prepared and Rails has booted.
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:$${HTTP_PORT:-80}/up >/dev/null || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 90s
     restart: unless-stopped
 
   # Runs the Solid Queue supervisor, dispatcher and workers. The image's
   # default command is the web server, so the command override is required.
   worker:
-    build:
-      context: .
+    image: streamvault:local
     env_file: .env
     environment:
       RAILS_ENV: production
@@ -50,14 +65,17 @@ services:
       # Worker processes; each one runs three threads (config/queue.yml).
       JOB_PROCESSES: "${JOB_PROCESSES:-1}"
     command: [ "bundle", "exec", "bin/jobs" ]
+    # The web container prepares the database on boot; starting after it is
+    # healthy keeps the worker from racing the first migration.
     depends_on:
       db:
+        condition: service_healthy
+      web:
         condition: service_healthy
     restart: unless-stopped
 
   db:
     image: postgres:17
-    env_file: .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-streamvault}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

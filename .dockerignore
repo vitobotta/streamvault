@@ -50,6 +50,21 @@
 # Ignore development files
 /.devcontainer
 
+# Ignore local tool state, notes and coverage output.
+/coverage
+/.hermes
+/.learnings
+/gotchas.md
+/.opencode
+/.ruby-lsp
+/.cortexkit
+
+# Ignore what the image never runs: tests, documentation and the separate
+# proxy stacks.
+/spec
+/docs
+/proxy
+
 # Ignore Docker-related files
 /.dockerignore
 /Dockerfile*

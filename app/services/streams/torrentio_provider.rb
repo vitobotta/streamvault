@@ -8,8 +8,6 @@ module Streams
 
     def initialize(rd_api_key: nil, api_key: nil, debrid_service: "realdebrid", connection: nil, parser: ReleaseParser.new, logger: Rails.logger)
       @api_key = api_key.presence || rd_api_key
-      # Keep the old accessor name for callers that still pass rd_api_key.
-      @rd_api_key = @api_key
       @debrid_service = debrid_service.to_s.presence || "realdebrid"
       @parser = parser
       @logger = logger

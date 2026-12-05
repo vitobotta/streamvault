@@ -386,6 +386,52 @@ RSpec.describe "Content", type: :request do
     end
   end
 
+  describe "an account with no way to play" do
+    before do
+      sign_in user
+      stub_request(:get, "https://v3-cinemeta.strem.io/meta/movie/tt1375666.json")
+        .to_return(status: 200, body: { "meta" => { "id" => "tt1375666", "name" => "Inception", "year" => "2010" } }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+      stub_show_metadata
+    end
+
+    let!(:provider_lookup) do
+      stub_request(:get, %r{torrentio\.strem\.fun})
+        .to_return(status: 200, body: { "streams" => [ { "title" => "Inception.2010.1080p.mkv", "infoHash" => "abc" } ] }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+    end
+
+    it "says a key is missing on a film page instead of listing releases that cannot be played" do
+      get content_path(type: "movie", imdb_id: "tt1375666")
+
+      expect(response.body).to include("Streaming needs a debrid API key")
+      expect(response.body).not_to include('name="selection"')
+      expect(provider_lookup).not_to have_been_requested
+    end
+
+    it "says the same in an episode's source list" do
+      get episode_streams_path(type: "show", imdb_id: "tt0903747", season: 1, episode: 1)
+
+      expect(response.body).to include("Streaming needs a debrid API key")
+      expect(provider_lookup).not_to have_been_requested
+    end
+
+    it "lists releases once the account has a key" do
+      user.update!(realdebrid_api_key: "rd_key_for_listing")
+      listing = stub_request(:get, %r{torrentio\.strem\.fun/realdebrid=rd_key_for_listing/stream/movie/tt1375666\.json})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { "streams" => [
+          { "title" => "Inception.2010.1080p.mkv", "url" => "https://torrentio.strem.fun/resolve/realdebrid/rd_key_for_listing/abc/null/0/Inception.mkv" }
+        ] }.to_json)
+
+      get content_path(type: "movie", imdb_id: "tt1375666")
+
+      expect(listing).to have_been_requested
+      expect(response.body).not_to include("Streaming needs a debrid API key")
+      expect(response.body).to include('name="selection"')
+      expect(response.body).not_to include("rd_key_for_listing")
+    end
+  end
+
   describe "GET /content/:type/:imdb_id/episode_streams" do
     before { sign_in user }
 

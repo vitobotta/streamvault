@@ -5,9 +5,17 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   scan_ruby:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
@@ -20,12 +28,13 @@ jobs:
 
       - name: Scan for common Rails security vulnerabilities using static analysis
         run: bin/brakeman --no-pager
-      
+
       - name: Scan for known security vulnerabilities in gems used
         run: bin/bundler-audit
-      
+
   scan_js:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
@@ -41,6 +50,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       RUBOCOP_CACHE_ROOT: tmp/rubocop
     steps:
@@ -65,3 +75,38 @@ jobs:
       - name: Lint code for consistent style
         run: bin/rubocop -f github
 
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RAILS_ENV: test
+      # Throwaway values: the suite only needs keys of the right shape.
+      ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY: ci-primary-key-0123456789abcdef0123
+      ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY: ci-deterministic-key-0123456789abcd
+      ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT: ci-key-derivation-salt-0123456789ab
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Prepare the test database
+        run: bin/rails db:prepare
+
+      - name: Build the stylesheet the layouts link to
+        run: bin/rails tailwindcss:build
+
+      - name: Run the Ruby specs
+        run: bundle exec rspec
+
+      - name: Run the JavaScript tests
+        run: node --test --test-reporter=tap spec/javascript/*_test.mjs

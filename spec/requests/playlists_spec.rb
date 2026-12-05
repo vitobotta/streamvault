@@ -112,6 +112,23 @@ RSpec.describe "Playlists", type: :request do
       expect(second.reload.position).to eq(0)
     end
 
+    it "offers each card the moves that are possible, and a way to remove it" do
+      create(:playlist_item, playlist: playlist, title: "First", imdb_id: "tt0000011")
+      create(:playlist_item, playlist: playlist, title: "Second", imdb_id: "tt0000012", poster_url: nil)
+
+      get playlist_path(playlist)
+
+      page = Nokogiri::HTML(response.body)
+      labels = page.css(".poster-card__controls button").map { |button| button["aria-label"] }
+      expect(labels).to eq([
+        "Move First later", "Remove First from #{playlist.name}",
+        "Move Second earlier", "Remove Second from #{playlist.name}"
+      ])
+      expect(page.css(".poster-card").size).to eq(2)
+      # A title without artwork gets the placeholder tile, not an empty image.
+      expect(page.css(".poster-card__art--fallback").size).to eq(1)
+    end
+
     it "moves an item earlier" do
       first = create(:playlist_item, playlist: playlist, title: "First")
       second = create(:playlist_item, playlist: playlist, title: "Second")

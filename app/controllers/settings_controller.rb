@@ -11,14 +11,17 @@ class SettingsController < ApplicationController
 
   def update
     @user = current_user
+    submitted = params.require(:user)
 
     apply_key_removals
 
-    if params[:user][:password].present?
+    if submitted[:password].present?
       update_with_password
     else
       update_without_password
     end
+  rescue ActionController::ParameterMissing
+    redirect_to settings_path, alert: "Nothing to save."
   end
 
   private

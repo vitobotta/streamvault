@@ -1,5 +1,11 @@
 Rails.application.routes.draw do
-  devise_for :users, controllers: { registrations: "users/registrations" }
+  # Registration is sign-up only: Devise's account edit, update and delete
+  # routes stay undrawn because Settings owns account changes.
+  devise_for :users, skip: [ :registrations ], controllers: { passwords: "users/passwords" }
+  devise_scope :user do
+    get "users/sign_up", to: "users/registrations#new", as: :new_user_registration
+    post "users", to: "users/registrations#create", as: :user_registration
+  end
 
   # Root
   root "home#index"
@@ -34,7 +40,6 @@ Rails.application.routes.draw do
       delete :clear_all
     end
   end
-
 
   # Streaming
   resources :streaming, only: [ :create, :show ] do

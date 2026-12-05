@@ -1,4 +1,6 @@
-<% if @streams_error.present? %>
+<% if !debrid_access_configured? %>
+  <%= render "shared/debrid_notice" %>
+<% elsif @streams_error.present? %>
   <p class="text-sm text-gold-400"><%= @streams_error %></p>
 <% elsif @streams.present? %>
   <%

@@ -38,7 +38,7 @@ module Streams
 
     def normalize_languages(values)
       Array(values).flatten.map(&:to_s).map(&:upcase)
-        .select { |language| Streams::ReleaseParser::LANGUAGE_PATTERNS.key?(language) }.uniq
+        .select { |language| Streams::ReleaseParser::LANGUAGES.include?(language) }.uniq
     end
 
     def sort_key(candidate)

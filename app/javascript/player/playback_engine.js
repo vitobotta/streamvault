@@ -43,7 +43,6 @@ export class PlaybackEngine {
       player.fetchController.abort()
       player.fetchController = null
     }
-    player.bufferQueue = []
     player.fmp4Buffer = null
     player.fmp4BufferSize = 0
     player.pendingAppendBuffer = null
@@ -52,7 +51,6 @@ export class PlaybackEngine {
     player.evictedSecondsTotal = 0
     player.lastEvictionAt = null
     player.mseFetchEnded = false
-    player.quotaBlockedAtTime = null
     player.mseReadPaused = false
     clearTimeout(player.quotaRetryTimer)
     player.quotaRetryTimer = null

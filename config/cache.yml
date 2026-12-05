@@ -1,0 +1,17 @@
+# Solid Cache trims entries by age and total size, not by each entry's own
+# expires_in. The gem defaults (two weeks, no size limit) kept every expired
+# stream list, series blob and subtitle cue set in the database for 14 days.
+# The longest TTL the app relies on is one week (known age ratings).
+default: &default
+  store_options:
+    max_age: <%= 1.week.to_i %>
+    max_size: <%= 256.megabytes %>
+
+development:
+  <<: *default
+
+test:
+  <<: *default
+
+production:
+  <<: *default

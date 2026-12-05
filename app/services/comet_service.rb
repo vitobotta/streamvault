@@ -32,7 +32,6 @@ class CometService
 
   def initialize(rd_api_key: nil, api_key: nil, debrid_service: "realdebrid")
     @api_key = api_key.presence || rd_api_key
-    @rd_api_key = @api_key
     @debrid_service = debrid_service.to_s.presence || "realdebrid"
     @parser = Streams::ReleaseParser.new
     @comet = Faraday.new(url: self.class.comet_url) do |f|
@@ -75,12 +74,6 @@ class CometService
   rescue StandardError => e
     Rails.logger.error("[CometService] streams error: #{e.message}")
     ServiceResult.failure("An unexpected error occurred")
-  end
-
-  # The base URL for resolve-URL origin validation.  Comet's playback
-  # endpoints live on the same host as the stream listing.
-  def self.resolve_base_url
-    comet_url
   end
 
   private
@@ -149,7 +142,7 @@ class CometService
         quality: @parser.quality(stream["name"].presence || title),
         seeders: extract_seeders(stream, description), size: @parser.format_size(size), raw_size: size,
         rd_plus: stream["name"].to_s.include?("⚡"), filename: filename,
-        resolve_url: stream["url"].to_s, languages: @parser.languages(description),
+        resolve_url: stream["url"].to_s, languages: @parser.languages(description.presence || title),
         video_codec: attributes[:video_codec], audio_codec: attributes[:audio_codec],
         container: attributes[:container], compatibility_score: attributes[:compatibility_score],
         provider: self.class.name

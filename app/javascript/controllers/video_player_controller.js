@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 import { WebVttParser } from "player/web_vtt_parser"
 import { PlaybackCoordinator } from "player/playback_coordinator"
+import { PictureInPicture } from "player/picture_in_picture"
 import { nextEpisodePromptStart } from "player/next_episode_prompt"
 import { introSkipRange, introSkipVisible } from "player/intro_skip"
 
@@ -123,18 +124,19 @@ export default class extends Controller {
       "subtitleControls", "subtitleMenu", "subtitleOptions", "subtitleButtonLabel", "subtitleOverlay",
       "nextEpisodePrompt", "nextEpisodeButton", "nextEpisodeStatus", "nextEpisodeLabel",
       "introPrompt",
-      "titleLabel", "positionLabel", "speedControls", "speedMenu", "speedButtonLabel",
-      "pipButton", "pipNotice", "quality"
+      "speedControls", "speedMenu", "speedButtonLabel",
+      "pipButton", "pipNotice", "quality",
+      "muteButton", "audioButton", "subtitleButton", "speedButton"
     ]
   }
   static get values() {
     return {
       streamingUrl: String, source: String, directStreamUrl: String, filename: String, imdbId: String, type: String,
       directPlayHint: Boolean,
-      season: String, episode: String, resumeAt: String, startSeconds: Number,
+      season: String, episode: String, startSeconds: Number,
       title: String, duration: Number, posterUrl: String,
       defaultLanguage: String, preferredLanguages: String,
-      tracksUrl: String, seekUrl: String, subtitlesUrl: String, resumeUrl: String,
+      tracksUrl: String, seekUrl: String, subtitlesUrl: String,
       nextEpisodeUrl: String, nextEpisodePromptSeconds: { type: Number, default: 90 }
     }
   }
@@ -213,7 +215,6 @@ export default class extends Controller {
     this.bufferingOverlayTimer = null
     this.pendingAppendBuffer = null
     this.quotaRetryTimer = null
-    this.quotaBlockedAtTime = null
     this.mseReadPaused = false
     this.mseQuotaErrorCount = 0
     this.maxParkMs = 0
@@ -268,7 +269,7 @@ export default class extends Controller {
 
     // Show source info
     this.sourceInfoTarget.classList.remove("hidden")
-    this.sourceUrlTarget.textContent = "Protected RealDebrid source"
+    this.sourceUrlTarget.textContent = "Protected debrid source"
     this.sourceFilenameTarget.textContent = this.filenameValue || "Unknown"
     this.showOverlayUi()
     this.element.addEventListener("mousemove", this.mouseMoveHandler)
@@ -316,7 +317,19 @@ export default class extends Controller {
     // saved (navigatingAway flag prevents a duplicate save).
     this.beforeUnloadHandler = () => { if (!this.navigatingAway) this.saveProgressSync() }
     window.addEventListener("beforeunload", this.beforeUnloadHandler)
-
+    // Safari on iOS does not reliably fire beforeunload, and an HLS session
+    // has no connection whose drop would end it: without this its ffmpeg
+    // keeps running until the server's idle sweep.
+    this.pageHideHandler = () => {
+      if (!this.navigatingAway) this.saveProgressSync()
+      void this.stopHlsSession()
+    }
+    window.addEventListener("pagehide", this.pageHideHandler)
+    // A page restored from the back/forward cache comes back with its stream
+    // already torn down by navigateBack or the pagehide handler. Start over
+    // rather than present a player that can never play.
+    this.pageShowHandler = (event) => { if (event.persisted) window.location.reload() }
+    window.addEventListener("pageshow", this.pageShowHandler)
   }
 
   disconnect() {
@@ -331,6 +344,7 @@ export default class extends Controller {
     this.clearStartupOverlayTimer()
     this.clearPlayPrompt()
     this.clearSuppressSeekClickTimer()
+    this.clearOverlayRetry()
     this.clearStallWatchdog()
     clearTimeout(this.bufferingOverlayTimer)
     clearTimeout(this.quotaRetryTimer)
@@ -365,9 +379,10 @@ export default class extends Controller {
     this.videoTarget.removeEventListener("ended", this.videoEndedHandler)
     this.videoTarget.removeEventListener("error", this.videoErrorHandler)
     window.removeEventListener("beforeunload", this.beforeUnloadHandler)
+    window.removeEventListener("pagehide", this.pageHideHandler)
+    window.removeEventListener("pageshow", this.pageShowHandler)
     this.removeTextSubtitleTrack()
     if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
-    this.bufferQueue = []
     this.fmp4Buffer = null
     this.fmp4BufferSize = 0
     this.pendingSeekSeconds = null
@@ -557,19 +572,56 @@ export default class extends Controller {
 
     // Keep an already-primed source alive. Reassigning it would discard the
     // MP4 index Chromium downloaded in parallel with the track probe.
+    // A primed source that already failed did so while direct play was not
+    // active, so onVideoError ignored it. Load it again and let the normal
+    // error path choose a fallback.
     this.videoTarget.autoplay = false
-    if (this.primedDirectPlayUrl === directUrl && this.videoTarget.readyState >= 1) {
+    const primed = this.primedDirectPlayUrl === directUrl && !this.videoTarget.error
+    if (primed && this.videoTarget.readyState >= 1) {
       seekAndPlay()
     } else {
-      if (this.startSecondsValue > 0) {
-        this.videoTarget.addEventListener("loadedmetadata", seekAndPlay, { once: true })
-      }
-      if (this.primedDirectPlayUrl !== directUrl) this.videoTarget.src = directUrl
+      if (this.startSecondsValue > 0) this.onDirectPlayMetadata(seekAndPlay)
+      if (!primed) this.videoTarget.src = directUrl
       if (this.startSecondsValue <= 0) play()
     }
     this.primedDirectPlayUrl = null
     // Don't set playbackStarted=true or start progress watchdog here —
     // onVideoReady() sets them when "playing" fires.
+  }
+
+  // Run a callback on the metadata of the native source being loaded now.
+  // The element is reused by every later reload and fallback path, and a
+  // native seek target is an absolute time that must never be applied to a
+  // session-relative MSE, HLS or remux timeline.
+  onDirectPlayMetadata(callback) {
+    const loadToken = this.directPlayLoadToken = (this.directPlayLoadToken || 0) + 1
+    this.videoTarget.addEventListener("loadedmetadata", () => {
+      if (loadToken !== this.directPlayLoadToken || !this.isNativeDirectPlay()) return
+      callback()
+    }, { once: true })
+  }
+
+  // Position on the source timeline while a direct path is active. A native
+  // source that failed before its metadata reports currentTime 0, so the
+  // start position it was asked for is the only known answer.
+  directPlayPosition() {
+    if (this.isNativeDirectPlay() && this.videoTarget.readyState < 1) return this.startSecondsValue || 0
+    return this.currentPlaybackPosition()
+  }
+
+  // Leave native or remux direct play and return the position to carry onto
+  // the next path. Native time is absolute while every other path adds
+  // startSecondsValue, so the position is read before the flags flip and the
+  // offset is dropped: a later currentPlaybackPosition() then still agrees.
+  leaveDirectPlay() {
+    const position = this.directPlayPosition()
+    if (this.isNativeDirectPlay() && !(this.videoTarget.readyState < 1)) {
+      this.startSecondsValue = 0
+      this.element.dataset.videoPlayerStartSecondsValue = "0"
+    }
+    this.directPlayActive = false
+    this.remuxDirectPlay = false
+    return position
   }
 
   // Start remux direct play. Non-zero positions resolve to the preceding
@@ -836,11 +888,7 @@ export default class extends Controller {
     this.startSecondsValue = targetSeconds
     this.element.dataset.videoPlayerStartSecondsValue = targetSeconds.toString()
 
-    const url = new URL(this.streamingUrlValue, window.location.origin)
-    url.searchParams.set("start_seconds", targetSeconds)
-    if (this.selectedAudioStream) url.searchParams.set("audio_stream", this.selectedAudioStream)
-    if (this.burnedSubtitleSelected()) url.searchParams.set("subtitle_stream", this.selectedSubtitleStream)
-    const nextSrc = url.pathname + url.search
+    const nextSrc = this.buildMseStreamUrl(targetSeconds)
     this.streamingUrlValue = nextSrc
     this.element.dataset.videoPlayerStreamingUrlValue = nextSrc
     this.setupMseSource(nextSrc)
@@ -1499,19 +1547,14 @@ export default class extends Controller {
     this.quality = value === "auto" ? "auto" : value
     this.autoQuality = value === "auto"
     this.autoQualityStalls = 0
-    this.element.dataset.videoPlayerQualityValue = this.quality
     this.persistQuality()
 
     if (!this.playbackStarted) return
 
     // Direct play copies the source untouched, so a fixed rung has to move
     // playback onto the transcode path.
-    if (this.isDirectPlay()) {
-      this.directPlayActive = false
-      this.remuxDirectPlay = false
-    }
-
-    this.restartPlaybackAt(Math.floor(this.currentPlaybackPosition()))
+    const position = this.isDirectPlay() ? this.leaveDirectPlay() : this.currentPlaybackPosition()
+    this.restartPlaybackAt(Math.floor(position))
   }
 
   // The rung the user pinned, or null when the server should decide.
@@ -1560,10 +1603,7 @@ export default class extends Controller {
     this.syncQualitySelect()
     // Direct play ignores the rung, so the next reconnect has to move onto the
     // transcode path for the downgrade to actually cap the stream.
-    if (this.isDirectPlay()) {
-      this.directPlayActive = false
-      this.remuxDirectPlay = false
-    }
+    if (this.isDirectPlay()) this.leaveDirectPlay()
     console.info(`[Player] Auto quality stepped down to ${next} after repeated stalls`)
     this.reportStall("quality_downgrade", { quality: next })
   }
@@ -1617,14 +1657,14 @@ export default class extends Controller {
     // to the absolute playhead after metadata is available.
     console.log(`[Player] Reconnecting direct play at ${targetSeconds}s`)
     const play = () => { void this.requestPlayback() }
-    this.videoTarget.addEventListener("loadedmetadata", () => {
+    this.onDirectPlayMetadata(() => {
       if (targetSeconds > 0) {
         this.videoTarget.addEventListener("seeked", play, { once: true })
         this.videoTarget.currentTime = targetSeconds
       } else {
         play()
       }
-    }, { once: true })
+    })
     this.videoTarget.src = this.urlWithPlaybackId(this.directStreamUrlValue)
     this.videoTarget.load()
   }
@@ -1708,11 +1748,12 @@ export default class extends Controller {
   // a manual seek uses, but triggered automatically by the watchdog.
   //
   // The recovery *attempt counter* is preserved across the restart so
-  // repeated stalls eventually give up (STREAM_MAX_RECOVERY_ATTEMPTS)
-  // instead of looping forever.  The *active* flag is NOT preserved:
-  // restartPlaybackAt and setupMseSource already clear it, and
-  // restoring it to true afterwards would permanently block all
-  // further recovery if the reconnect fetch produces no data (the
+  // repeated stalls eventually give up (MAX_RECOVERY_ATTEMPTS in the
+  // recovery monitor) instead of looping forever.  The *active* flag is
+  // NOT preserved: restartPlaybackAt and setupMseSource already clear it,
+  // and restoring it to true afterwards would permanently block all
+  // further recovery if the reconnect fetch produces no data
+  // (handleStreamStall returns early while the flag is set).
   async reconnectFromCurrentPosition() {
     const targetSeconds = Math.floor(this.currentPlaybackPosition())
     const savedAttempts = this.streamRecoveryAttempts
@@ -1730,11 +1771,15 @@ export default class extends Controller {
     // before calling us, so savedAttempts is 1 on the first stall, 2 on
     // the second, 3 on the third.  Skip the backoff on the first attempt
     // (no delay on a fresh stall).  During the sleep, streamRecoveryActive
-    // is still true (set by handleStreamStall) so the guard at
-    // handleStreamStall:1087 blocks concurrent re-entry.  The "Buffering…"
+    // is still true (set by handleStreamStall) so the guard at the top of
+    // handleStreamStall blocks concurrent re-entry.  The "Buffering…"
     // overlay is already shown by handleStreamStall and stays visible.
     if (savedAttempts >= 2) {
       await this.#sleep(2000)
+      // A seek, a resumed stream or leaving the page during the backoff
+      // owns playback now; this reconnect would overwrite it with the
+      // position from before the wait.
+      if (this.playbackDisconnected || this.navigatingAway || !this.streamRecoveryActive) return
     }
 
     // Don't show the "Seeking..." overlay for automatic recovery —
@@ -2101,19 +2146,12 @@ export default class extends Controller {
 
   // ── Play / pause ──────────────────────────────────────────────────
 
-  // Relative seeks (skip buttons and arrow keys) reuse performSeek so remux
-  // streams, transcodes, and direct play all take their normal seek path.
-  seekRelative(offset) {
-    const duration = this.knownDuration
-    if (!(duration > 0) || !Number.isFinite(offset) || offset === 0) return
-
-    const target = Math.max(0, Math.min(duration, this.currentPlaybackPosition() + offset))
-    this.performSeek(target / duration)
-  }
-
+  // The skip buttons and the arrow keys share seekBySeconds, so both move by
+  // exact seconds and take the normal seek path of every playback mode.
   seekBy(event) {
     event.preventDefault()
-    this.seekRelative(Number(event.currentTarget.dataset.seekOffset))
+    const offset = Number(event.currentTarget.dataset.seekOffset)
+    if (Number.isFinite(offset) && offset !== 0) this.seekBySeconds(offset)
     this.showOverlayUi()
   }
 
@@ -2138,6 +2176,16 @@ export default class extends Controller {
   }
 
   onKeyDown(event) {
+    // Escape closes an open menu from wherever the focus is, and hands the
+    // focus back to the button that opened it.
+    if (event.key === "Escape" && this.trackMenuOpen()) {
+      const trigger = this.openTrackMenuTrigger()
+      event.preventDefault()
+      this.closeTrackMenus()
+      trigger?.focus()
+      return
+    }
+
     if (event.key === " " || event.key === "Spacebar") {
       if (event.repeat || this.isInteractiveElement(event.target)) return
 
@@ -2222,7 +2270,6 @@ export default class extends Controller {
     this.saveProgressSync()
     this.navigatingAway = true
     if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
-    this.bufferQueue = []
     this.fmp4Buffer = null; this.fmp4BufferSize = 0
   }
 
@@ -2373,10 +2420,8 @@ export default class extends Controller {
     })
 
     if (this.isHls()) {
-      this.showSeekingOverlay("Stream error — tap to retry")
-      const overlay = this.seekingOverlayTarget
-      const onRetry = () => {
-        overlay.removeEventListener("click", onRetry)
+      this.showSeekingOverlay("Stream error. Tap to retry.", { force: true })
+      this.setOverlayRetry(() => {
         this.hideSeekingOverlay()
         if (this.hlsSessionId) {
           video.load()
@@ -2384,14 +2429,13 @@ export default class extends Controller {
         } else {
           this.startHlsPlayback()
         }
-      }
-      overlay.addEventListener("click", onRetry)
+      })
       return
     }
 
     if (this.isDirectPlay() && this.isSafari()) {
       console.warn("Safari native playback failed — falling back to HLS.")
-      const targetSeconds = Math.floor(this.currentPlaybackPosition())
+      const targetSeconds = Math.floor(this.directPlayPosition())
       this.startSecondsValue = targetSeconds
       this.element.dataset.videoPlayerStartSecondsValue = targetSeconds.toString()
       this.showBufferingOverlay()
@@ -2404,8 +2448,7 @@ export default class extends Controller {
     // directly to video transcoding instead of retrying the same codec.
     if (err.code === 2 && this.isNativeDirectPlay() && this.remuxDirectEligible()) {
       console.warn("Native direct network failed — falling back to remux.")
-      const targetSeconds = Math.floor(this.currentPlaybackPosition())
-      this.directPlayActive = false
+      const targetSeconds = Math.floor(this.leaveDirectPlay())
       this.startSecondsValue = targetSeconds
       this.element.dataset.videoPlayerStartSecondsValue = targetSeconds.toString()
       this.showBufferingOverlay()
@@ -2415,9 +2458,7 @@ export default class extends Controller {
 
     if (this.isDirectPlay()) {
       console.warn("Direct play failed — falling back to MSE/transcode.")
-      const targetSeconds = Math.floor(this.currentPlaybackPosition())
-      this.directPlayActive = false
-      this.remuxDirectPlay = false
+      const targetSeconds = Math.floor(this.leaveDirectPlay())
       this.streamingUrlValue = this.element.dataset.videoPlayerStreamingUrlValue
       this.restartPlaybackAt(targetSeconds)
     }
@@ -2427,7 +2468,6 @@ export default class extends Controller {
     if (!this.hasVideoTarget) return
     try {
       if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
-      this.bufferQueue = []
       this.fmp4Buffer = null; this.fmp4BufferSize = 0
       if (this.mediaSource) {
         if (this.mediaSource.readyState === "open") { try { this.mediaSource.endOfStream() } catch {} }
@@ -2443,6 +2483,9 @@ export default class extends Controller {
   }
 
   updatePlayIcon() {
+    if (this.hasPlayButtonTarget) {
+      this.playButtonTarget.setAttribute("aria-label", this.videoTarget.paused ? "Play" : "Pause")
+    }
     if (this.videoTarget.paused) {
       this.playIconTarget.classList.remove("hidden")
       this.pauseIconTarget.classList.add("hidden")
@@ -2532,7 +2575,9 @@ export default class extends Controller {
   }
 
   updateVolumeIcon() {
-    if (this.videoTarget.muted || this.videoTarget.volume === 0) {
+    const silent = this.videoTarget.muted || this.videoTarget.volume === 0
+    if (this.hasMuteButtonTarget) this.muteButtonTarget.setAttribute("aria-label", silent ? "Unmute" : "Mute")
+    if (silent) {
       this.volumeIconTarget.classList.add("hidden")
       this.muteIconTarget.classList.remove("hidden")
     } else {
@@ -2863,18 +2908,6 @@ export default class extends Controller {
     return this.webVttParser().parse(text, offsetSeconds)
   }
 
-  parseWebVttCue(block) {
-    return this.webVttParser().parseCue(block)
-  }
-
-  parseCueTimestamp(value) {
-    return this.webVttParser().parseTimestamp(value)
-  }
-
-  cleanCueText(text) {
-    return this.webVttParser().cleanText(text)
-  }
-
   updateSubtitleOverlay(currentPos) {
     if (!this.hasSubtitleOverlayTarget) return
     this.ensureSubtitleWindow(currentPos)
@@ -2945,7 +2978,6 @@ export default class extends Controller {
     if (event.key === "Escape") {
       event.preventDefault()
       this.closeTrackMenus()
-      this.speedMenuTarget.classList.add("hidden")
       this.speedControlsTarget.querySelector("button")?.focus()
       return
     }
@@ -2995,6 +3027,7 @@ export default class extends Controller {
   toggleTrackMenu(menu, otherMenu) {
     otherMenu?.classList.add("hidden")
     menu.classList.toggle("hidden")
+    this.syncTrackMenuTriggers()
     this.showOverlayUi()
     if (!menu.classList.contains("hidden")) this.clearUiHideTimer()
   }
@@ -3003,7 +3036,27 @@ export default class extends Controller {
     if (this.hasAudioMenuTarget) this.audioMenuTarget.classList.add("hidden")
     if (this.hasSubtitleMenuTarget) this.subtitleMenuTarget.classList.add("hidden")
     if (this.hasSpeedMenuTarget) this.speedMenuTarget.classList.add("hidden")
+    this.syncTrackMenuTriggers()
     this.scheduleUiHide()
+  }
+
+  // Each menu paired with the button that opens it.
+  trackMenuTriggers() {
+    const pairs = []
+    if (this.hasAudioMenuTarget && this.hasAudioButtonTarget) pairs.push([this.audioMenuTarget, this.audioButtonTarget])
+    if (this.hasSubtitleMenuTarget && this.hasSubtitleButtonTarget) pairs.push([this.subtitleMenuTarget, this.subtitleButtonTarget])
+    if (this.hasSpeedMenuTarget && this.hasSpeedButtonTarget) pairs.push([this.speedMenuTarget, this.speedButtonTarget])
+    return pairs
+  }
+
+  syncTrackMenuTriggers() {
+    this.trackMenuTriggers().forEach(([menu, trigger]) => {
+      trigger.setAttribute("aria-expanded", menu.classList.contains("hidden") ? "false" : "true")
+    })
+  }
+
+  openTrackMenuTrigger() {
+    return this.trackMenuTriggers().find(([menu]) => !menu.classList.contains("hidden"))?.[1] || null
   }
 
   trackMenuOpen() {
@@ -3022,82 +3075,28 @@ export default class extends Controller {
   }
 
   // ── Picture in picture ────────────────────────────────────────────
-  // Every playback path renders into the single <video> element, so PiP
-  // is a browser call on that element rather than a new stream. Chrome
-  // (Android included) exposes the standard API; Safari exposes
-  // webkitSetPresentationMode. A browser with neither keeps the button
-  // hidden instead of showing a dead control.
+  // The implementation lives in player/picture_in_picture. These are the
+  // entry points the markup and the lifecycle hooks call.
 
-  // Safari answers webkitSupportsPresentationMode for the mode it will
-  // really grant. iPhone returns false for inline video and only grants
-  // picture in picture from its native fullscreen player.
-  supportsWebkitPresentationMode() {
-    if (!this.hasVideoTarget) return false
-
-    const video = this.videoTarget
-    if (typeof video.webkitSetPresentationMode !== "function") return false
-    return typeof video.webkitSupportsPresentationMode === "function"
-      ? video.webkitSupportsPresentationMode("picture-in-picture") === true
-      : true
-  }
-
-  supportsStandardPictureInPicture() {
-    if (!this.hasVideoTarget) return false
-
-    // A missing flag means the browser does not implement the property.
-    // Only an explicit false means picture in picture is denied.
-    return typeof this.videoTarget.requestPictureInPicture === "function" &&
-      document.pictureInPictureEnabled !== false
+  pictureInPicture() {
+    this._pictureInPicture ||= new PictureInPicture(this)
+    return this._pictureInPicture
   }
 
   pictureInPictureSupported() {
-    return this.supportsWebkitPresentationMode() || this.supportsStandardPictureInPicture()
-  }
-
-  pictureInPictureActive() {
-    if (!this.hasVideoTarget) return false
-
-    const video = this.videoTarget
-    return document.pictureInPictureElement === video ||
-      video.webkitPresentationMode === "picture-in-picture"
+    return this.pictureInPicture().pictureInPictureSupported()
   }
 
   setupPictureInPicture() {
-    if (!this.hasPipButtonTarget || !this.hasVideoTarget) return
-    this.reportPictureInPictureDiagnostic("pip_setup", { supported: this.pictureInPictureSupported() })
-    if (!this.pictureInPictureSupported()) return
-
-    this.pipButtonTarget.classList.remove("hidden")
-    this.pipChangeHandler = () => this.updatePictureInPictureState()
-    this.videoTarget.addEventListener("enterpictureinpicture", this.pipChangeHandler)
-    this.videoTarget.addEventListener("leavepictureinpicture", this.pipChangeHandler)
-    this.videoTarget.addEventListener("webkitpresentationmodechanged", this.pipChangeHandler)
-    this.updatePictureInPictureState()
+    return this.pictureInPicture().setupPictureInPicture()
   }
 
-  // Called from disconnect and before navigating away: a PiP window that
-  // outlives its page would keep a detached element on screen.
   teardownPictureInPicture() {
-    if (!this.hasVideoTarget) return
-
-    if (this.pipChangeHandler) {
-      this.videoTarget.removeEventListener("enterpictureinpicture", this.pipChangeHandler)
-      this.videoTarget.removeEventListener("leavepictureinpicture", this.pipChangeHandler)
-      this.videoTarget.removeEventListener("webkitpresentationmodechanged", this.pipChangeHandler)
-      this.pipChangeHandler = null
-    }
-    if (this.pictureInPictureActive()) void this.exitPictureInPicture()
+    return this.pictureInPicture().teardownPictureInPicture()
   }
 
-  updatePictureInPictureState() {
-    if (!this.hasPipButtonTarget) return
-
-    const active = this.pictureInPictureActive()
-    const label = active ? "Exit picture in picture" : "Picture in picture"
-    this.pipButtonTarget.setAttribute("aria-pressed", active ? "true" : "false")
-    this.pipButtonTarget.setAttribute("aria-label", label)
-    this.pipButtonTarget.setAttribute("title", label)
-    this.pipButtonTarget.classList.toggle("text-iris-400", active)
+  togglePictureInPicture() {
+    return this.pictureInPicture().togglePictureInPicture()
   }
 
   isStandaloneWebApp() {
@@ -3109,210 +3108,15 @@ export default class extends Controller {
     }
   }
 
-  // WebKit refuses picture in picture in iOS Home Screen web apps, with no
-  // API to detect it beyond the display mode itself. Say so instead of
-  // pretending the tap failed.
-  pictureInPictureBlockedByStandaloneMode() {
-    return this.isIOS() && this.isStandaloneWebApp()
-  }
-
-  async togglePictureInPicture() {
-    if (!this.hasVideoTarget) return
-    this.reportPictureInPictureDiagnostic("pip_tap")
-    if (this.pictureInPictureActive()) return this.exitPictureInPicture()
-
-    if (this.pictureInPictureBlockedByStandaloneMode()) {
-      this.reportPictureInPictureDiagnostic("pip_standalone_blocked")
-      this.showPictureInPictureNotice("Picture in picture isn't available in the Home Screen app. Open stream.botta.me in Safari to use it.")
-      return
-    }
-
-    if (!this.pictureInPictureSupported()) return this.showPictureInPictureNotice()
-
-    const video = this.videoTarget
-    // iOS only enters PiP for an element that is playing. The click is
-    // the gesture both play() and the PiP request need, so resume here
-    // rather than leaving the user with a control that does nothing.
-    if (video.paused) {
-      this.userPaused = false
-      void this.requestPlayback()
-    }
-
-    if (await this.enterPictureInPicture()) {
-      this.reportPictureInPictureDiagnostic("pip_entered")
-      return
-    }
-
-    // iPhone rejects both inline APIs and grants PiP only from its native
-    // fullscreen player, whose own control bar carries the system PiP
-    // button. Opening that player beats a tap with no visible effect; the
-    // retry inside it covers devices that accept the request once the
-    // native player owns the element.
-    if (this.isIOS()) {
-      this.reportPictureInPictureDiagnostic("pip_fallback_fullscreen")
-      this.openNativePlayerForPictureInPicture()
-      this.showPictureInPictureNotice("Picture in picture is not available here. Opening the fullscreen player instead.")
-    }
-    this.updatePictureInPictureState()
-  }
-
-  // Safari's presentation mode is the documented path there and keeps
-  // working on iPhones whose standard request rejects. The standard API
-  // stays as the fallback for Chromium and Firefox.
-  async enterPictureInPicture() {
-    const video = this.videoTarget
-
-    if (this.supportsWebkitPresentationMode()) {
-      try {
-        video.webkitSetPresentationMode("picture-in-picture")
-        // WebKit refuses a mode by doing nothing at all, so trust the
-        // element state rather than the call returning.
-        if (await this.confirmPictureInPicture()) return true
-        this.reportPictureInPictureDiagnostic("pip_noop", { stage: "webkit" })
-      } catch (error) {
-        this.reportPictureInPictureDiagnostic("pip_error", { stage: "webkit", error })
-        console.warn("Picture in picture could not start (webkit):", error?.name || "Error")
-      }
-    }
-
-    if (this.supportsStandardPictureInPicture()) {
-      try {
-        await video.requestPictureInPicture()
-        return true
-      } catch (error) {
-        this.reportPictureInPictureDiagnostic("pip_error", { stage: "standard", error })
-        console.warn("Picture in picture could not start:", error?.name || "Error")
-      }
-    }
-
-    return false
-  }
-
-  // Give the presentation-mode switch a moment to land, then report what
-  // the element actually shows. iPhone answers the setter with silence,
-  // so the mode change is the only honest signal.
-  confirmPictureInPicture(timeoutMs = 400) {
-    if (this.pictureInPictureActive()) return Promise.resolve(true)
-    if (!this.hasVideoTarget) return Promise.resolve(false)
-
-    const video = this.videoTarget
-    return new Promise((resolve) => {
-      let settled = false
-      const finish = (value) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        video.removeEventListener?.("webkitpresentationmodechanged", check)
-        video.removeEventListener?.("enterpictureinpicture", check)
-        resolve(value)
-      }
-      const check = () => { if (this.pictureInPictureActive()) finish(true) }
-      const timer = setTimeout(() => finish(this.pictureInPictureActive()), timeoutMs)
-
-      video.addEventListener?.("webkitpresentationmodechanged", check)
-      video.addEventListener?.("enterpictureinpicture", check)
-    })
-  }
-
-  openNativePlayerForPictureInPicture() {
-    const video = this.videoTarget
-    if (video.webkitDisplayingFullscreen) return
-    if (typeof video.webkitEnterFullscreen !== "function") return
-
-    const retryInFullscreen = () => {
-      video.removeEventListener("webkitbeginfullscreen", retryInFullscreen)
-      void this.enterPictureInPicture()
-    }
-
-    video.addEventListener("webkitbeginfullscreen", retryInFullscreen)
-    try {
-      video.webkitEnterFullscreen()
-    } catch (error) {
-      video.removeEventListener("webkitbeginfullscreen", retryInFullscreen)
-      console.warn("Picture in picture could not open the native player:", error?.name || "Error")
-    }
-  }
-
-  showPictureInPictureNotice(message = "Picture in picture is not available for this video.") {
-    if (!this.hasPipNoticeTarget) return
-
-    this.pipNoticeTarget.textContent = message
-    this.pipNoticeTarget.classList.remove("hidden")
-    clearTimeout(this.pipNoticeTimer)
-    this.pipNoticeTimer = setTimeout(() => {
-      this.pipNoticeTarget.classList.add("hidden")
-      this.pipNoticeTimer = null
-    }, 6000)
-  }
-
-  // Temporary diagnosis for the iPhone path: the server log carries the
-  // API surface this device actually exposes, which the phone itself
-  // cannot show without a cable. Whitelisted fields only.
-  reportPictureInPictureDiagnostic(eventName, { stage = null, error = null, supported = null } = {}) {
-    try {
-      const video = this.videoTarget
-      const enabled = document.pictureInPictureEnabled
-      const flags = [
-        `wk=${typeof video?.webkitSetPresentationMode === "function" ? 1 : 0}`,
-        `wkSup=${this.supportsWebkitPresentationMode() ? 1 : 0}`,
-        `std=${typeof video?.requestPictureInPicture === "function" ? 1 : 0}`,
-        `flag=${enabled === undefined ? "u" : (enabled ? 1 : 0)}`,
-        `ios=${this.isIOS() ? 1 : 0}`,
-        `sa=${this.isStandaloneWebApp() ? 1 : 0}`,
-        `sup=${supported === null ? "?" : (supported ? 1 : 0)}`,
-        `src=${String(video?.currentSrc || video?.src || "").split(":")[0].slice(0, 5)}`,
-        `full=${video?.webkitDisplayingFullscreen ? 1 : 0}`
-      ].join(";")
-
-      const body = JSON.stringify({
-        event: eventName,
-        playback_id: this.playbackId,
-        path: this.playbackPath(),
-        ready_state: video?.readyState ?? 0,
-        paused: Boolean(video?.paused),
-        fetch_error: [ stage, error?.name ].filter(Boolean).join(":") || "none",
-        fetch_error_message: flags
-      })
-
-      Promise.resolve(fetch("/streaming/stall_telemetry", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": document.querySelector("meta[name='csrf-token']")?.content
-        },
-        body,
-        keepalive: true
-      })).catch(() => {})
-    } catch {
-      // Diagnostics must never break playback.
-    }
-  }
-
-  async exitPictureInPicture() {
-    if (!this.hasVideoTarget) return
-
-    const video = this.videoTarget
-    try {
-      if (video.webkitPresentationMode === "picture-in-picture" &&
-        typeof video.webkitSetPresentationMode === "function") {
-        video.webkitSetPresentationMode("inline")
-      } else if (document.pictureInPictureElement && document.exitPictureInPicture) {
-        await document.exitPictureInPicture()
-      }
-    } catch (error) {
-      console.warn("Picture in picture could not exit:", error?.name || "Error")
-    }
-    this.updatePictureInPictureState()
-  }
-
   // ── Fullscreen ────────────────────────────────────────────────────
 
   toggleFullscreen() {
     // Standard Fullscreen API — works on desktop and Android.
+    // Both calls return a promise that rejects when fullscreen is denied.
     if (document.fullscreenElement) {
-      document.exitFullscreen()
+      document.exitFullscreen()?.catch?.(() => {})
     } else if (this.element.requestFullscreen) {
-      this.element.requestFullscreen()
+      this.element.requestFullscreen()?.catch?.(() => {})
     } else {
       // iOS Safari (including PWA standalone mode) doesn't support
       // the Fullscreen API on arbitrary elements.  Use the video
@@ -3410,7 +3214,10 @@ export default class extends Controller {
   seekToSeconds(requestedSeconds) {
     if (this.knownDuration <= 0) return
     const duration = this.knownDuration
-    const targetSeconds = Math.max(0, Math.min(duration, Math.floor(requestedSeconds)))
+    // A restart at the very end has nothing left to encode, so no playing
+    // event would ever release the seek. Stop one second short of it.
+    const latestSeconds = Math.floor(duration > 1 ? duration - 1 : duration)
+    const targetSeconds = Math.max(0, Math.min(latestSeconds, Math.floor(requestedSeconds)))
     if (targetSeconds === Math.floor(this.currentPlaybackPosition())) return
     this.seekResumePending = true
 
@@ -3553,6 +3360,19 @@ export default class extends Controller {
     const percent = Math.max(0, Math.min(1, fraction)) * 100
     this.seekFilledTarget.style.width = `${percent}%`
     this.seekHandleTarget.style.left = `${percent}%`
+    this.updateSeekBarValue(percent / 100)
+  }
+
+  // The bar is exposed as a slider, so assistive technology reads the
+  // position from these attributes rather than from the painted widths.
+  updateSeekBarValue(fraction) {
+    if (!this.hasSeekBarTarget) return
+    const duration = Math.floor(this.effectiveDuration())
+    if (!(duration > 0)) return
+    const seconds = Math.round(fraction * duration)
+    this.seekBarTarget.setAttribute("aria-valuemax", String(duration))
+    this.seekBarTarget.setAttribute("aria-valuenow", String(seconds))
+    this.seekBarTarget.setAttribute("aria-valuetext", `${this.formatTime(seconds)} of ${this.formatTime(duration)}`)
   }
 
   effectiveDuration() {
@@ -3581,28 +3401,47 @@ export default class extends Controller {
 
   // ── Seeking overlay ───────────────────────────────────────────────
 
-  showSeekingOverlay(message = "Seeking...") {
+  // `force` reveals the overlay outside a seek: a stream error must be shown
+  // whatever state the overlay was left in (hidden, or a click-through
+  // "Buffering..." spinner). `clickThrough` keeps the controls underneath
+  // usable for a message that only gives advice.
+  showSeekingOverlay(message = "Seeking...", { force = false, clickThrough = false } = {}) {
+    this.clearOverlayRetry()
     if (this.hasSeekingOverlayMessageTarget) this.seekingOverlayMessageTarget.textContent = message
-    if (this.isSeeking) {
-      // Seeking/error overlays ARE interactive (e.g. onVideoError
-      // adds a click-to-retry handler). Remove pointer-events-none
-      // that showBufferingOverlay may have set.
-      this.seekingOverlayTarget.classList.remove("pointer-events-none")
+    if (this.isSeeking || force) {
+      if (clickThrough) {
+        this.seekingOverlayTarget.classList.add("pointer-events-none")
+      } else {
+        // Seeking and retry overlays are interactive. Remove the
+        // pointer-events-none that showBufferingOverlay may have set.
+        this.seekingOverlayTarget.classList.remove("pointer-events-none")
+      }
       this.seekingOverlayTarget.classList.remove("hidden")
     }
   }
 
-  bufferedRangesDebug() {
-    const r = this.videoTarget.buffered
-    if (!r || r.length === 0) return "empty"
-    return Array.from({ length: r.length }, (_, i) =>
-      `[${r.start(i).toFixed(1)}-${r.end(i).toFixed(1)}]`
-    ).join(" ")
+  // The overlay carries at most one tap-to-retry handler. Every error event
+  // and recovery limit would otherwise stack another listener, and one tap
+  // during a later seek would fire them all.
+  setOverlayRetry(onRetry) {
+    this.clearOverlayRetry()
+    this.overlayRetryHandler = () => {
+      this.clearOverlayRetry()
+      onRetry()
+    }
+    this.seekingOverlayTarget.addEventListener("click", this.overlayRetryHandler)
+  }
+
+  clearOverlayRetry() {
+    if (!this.overlayRetryHandler) return
+    this.seekingOverlayTarget.removeEventListener("click", this.overlayRetryHandler)
+    this.overlayRetryHandler = null
   }
 
   // Show the overlay with a "Buffering..." message — used when the
   // video element runs out of data mid-playback (not a user seek).
   showBufferingOverlay() {
+    this.clearOverlayRetry()
     if (this.hasSeekingOverlayMessageTarget) this.seekingOverlayMessageTarget.textContent = "Buffering..."
     // pointer-events-none so the user can still seek/click while the
     // buffering spinner is visible — the overlay is visual feedback,
@@ -3620,6 +3459,7 @@ export default class extends Controller {
   }
 
   hideSeekingOverlay() {
+    this.clearOverlayRetry()
     if (this.subtitlePlaybackHoldToken !== null) return
     this.isSeeking = false
     this.seekingOverlayTarget.classList.add("hidden")
@@ -3679,6 +3519,9 @@ export default class extends Controller {
 
   toggleSourceInfo() {
     this.sourceDetailsTarget.classList.toggle("hidden")
+    if (this.hasSourceToggleTarget) {
+      this.sourceToggleTarget.setAttribute("aria-expanded", this.sourceDetailsTarget.classList.contains("hidden") ? "false" : "true")
+    }
     this.clearUiHideTimer()
     if (!this.sourceDetailsTarget.classList.contains("hidden")) {
       this.backButtonTarget.style.opacity = "1"
@@ -3704,13 +3547,5 @@ export default class extends Controller {
 
   saveProgressSync() {
     return this.progressReporter().saveSync()
-  }
-
-  progressPayload() {
-    return this.progressReporter().payload()
-  }
-
-  saveableDurationSeconds() {
-    return this.progressReporter().saveableDurationSeconds()
   }
 }

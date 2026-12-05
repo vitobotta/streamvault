@@ -61,8 +61,10 @@ class RecommendationService
 
     ServiceResult.success(results)
   rescue StandardError => e
-    Rails.logger.error("[RecommendationService] error: #{e.message}")
-    ServiceResult.success([])
+    # A failure is not an answer: reporting success here cached an empty row
+    # for 24 hours after one TMDB hiccup.
+    Rails.logger.error("[RecommendationService] error: #{e.class}: #{e.message}")
+    ServiceResult.failure("Unable to build recommendations")
   end
   private_class_method :build_recommendations
 

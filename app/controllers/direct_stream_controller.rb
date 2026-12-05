@@ -2,14 +2,24 @@
 
 class DirectStreamController < ApplicationController
   include ActionController::Live
+  include LiveStreamAuthentication
   include ResolvedSourceAccess
+  include PlaybackRequestParams
 
-  before_action :authenticate_user!
-
-  MAX_REDIRECTS = 5
+  # Statuses that carry media (or a range answer) and are relayed as they are.
+  RELAYED_STATUSES = [ 200, 206, 416 ].freeze
+  # The upstream type is relayed only when it is media. Anything else is
+  # served as opaque bytes, so this origin never answers with upstream HTML,
+  # JSON or script.
+  MEDIA_CONTENT_TYPE = %r{\A(?:video|audio)/[\w.+-]+\z}i
+  FALLBACK_CONTENT_TYPE = "application/octet-stream"
+  UPSTREAM_ERRORS = [
+    Net::ReadTimeout, Net::OpenTimeout, Net::WriteTimeout, Net::HTTPBadResponse, Net::ProtocolError,
+    OpenSSL::SSL::SSLError, SocketError, SystemCallError, EOFError, IOError
+  ].freeze
 
   # GET /direct_stream?source=... — transparent HTTP proxy for direct play.
-  # Forwards the protected RealDebrid source with auth headers and Range
+  # Forwards the protected debrid source with auth headers and Range
   # passthrough, so the browser's <video> element downloads at network speed
   # and seeks via Range requests — no ffmpeg involved.
   def show
@@ -20,27 +30,36 @@ class DirectStreamController < ApplicationController
     expected_bytes = nil
     upstream_status = nil
     outcome = "complete"
+
     begin
       source = resolved_source
 
-    response.headers["Cache-Control"] = "no-cache"
-    response.headers["Accept-Ranges"] = "bytes"
-    response.headers["X-Accel-Buffering"] = "no"
+      response.headers["Cache-Control"] = "no-cache"
+      response.headers["Accept-Ranges"] = "bytes"
+      response.headers["X-Accel-Buffering"] = "no"
 
-    uri = URI.parse(source.url)
-    http = Net::HTTP.new(uri.host, uri.port)
-    http.use_ssl = uri.scheme == "https"
-    http.read_timeout = 60
-    http.open_timeout = 10
+      uri = URI.parse(source.url)
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = uri.scheme == "https"
+      http.read_timeout = 60
+      http.open_timeout = 10
 
-    request_headers = source_headers
-    request_headers["Range"] = range if range
+      request_headers = source_headers
+      request_headers["Range"] = range if range
 
       http.request_get(uri.request_uri, request_headers) do |upstream|
         upstream_status = upstream.code.to_i
+        unless RELAYED_STATUSES.include?(upstream_status)
+          # An expired link, a redirect or an upstream error page: never relay
+          # its body.
+          outcome = "upstream_rejected"
+          response.status = :bad_gateway
+          next
+        end
+
         expected_bytes = Integer(upstream["Content-Length"], exception: false)
         response.status = upstream_status
-        pass_through_header(upstream, "Content-Type")
+        response.headers["Content-Type"] = relayed_content_type(upstream["Content-Type"])
         pass_through_header(upstream, "Content-Length")
         pass_through_header(upstream, "Content-Range")
 
@@ -49,6 +68,7 @@ class DirectStreamController < ApplicationController
           written_bytes += chunk.bytesize
         end
       end
+
       if expected_bytes && written_bytes != expected_bytes
         outcome = "truncated"
         Rails.logger.warn(
@@ -62,8 +82,7 @@ class DirectStreamController < ApplicationController
     rescue ActionController::Live::ClientDisconnected => e
       outcome = "client_disconnected"
       Rails.logger.info("[DirectStream] playback_id=#{playback_id} client_disconnect=#{e.class}")
-    rescue Net::ReadTimeout, Net::OpenTimeout, Net::HTTPBadResponse, OpenSSL::SSL::SSLError,
-      SocketError, EOFError, Errno::ECONNRESET, Errno::EPIPE, IOError => e
+    rescue *UPSTREAM_ERRORS => e
       outcome = "upstream_error"
       Rails.logger.warn("[DirectStream] playback_id=#{playback_id} upstream_error=#{e.class}")
       response.status = :bad_gateway unless response.committed?
@@ -80,16 +99,15 @@ class DirectStreamController < ApplicationController
 
   private
 
-  def normalized_playback_id(value)
-    sanitized = value.to_s.gsub(/[^a-zA-Z0-9_-]/, "").first(80)
-    sanitized.presence || "unknown"
-  end
-
   def normalized_range(value)
     range = value.to_s
     range.match?(/\Abytes=\d*-\d*\z/) ? range : "none"
   end
 
+  def relayed_content_type(value)
+    media_type = value.to_s.split(";").first.to_s.strip
+    media_type.match?(MEDIA_CONTENT_TYPE) ? media_type : FALLBACK_CONTENT_TYPE
+  end
 
   def pass_through_header(upstream, name)
     value = upstream[name]

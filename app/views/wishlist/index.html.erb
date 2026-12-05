@@ -1,3 +1,4 @@
+<% content_for :title, "Wishlist · StreamVault" %>
 <% type = params[:type].presence %>
 <div class="mb-8 flex flex-col gap-5 md:mb-10 md:flex-row md:items-end md:justify-between">
   <div>
@@ -43,6 +44,7 @@
   <div class="poster-grid">
     <% @entries.each do |entry| %>
       <%= render "shared/poster_card",
+                 heading: :h2,
                  item: entry,
                  link_path: content_path(type: entry.content_type, imdb_id: entry.imdb_id),
                  preview_path: content_preview_path(type: entry.content_type, imdb_id: entry.imdb_id),

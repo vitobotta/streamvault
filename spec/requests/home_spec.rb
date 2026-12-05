@@ -121,6 +121,28 @@ RSpec.describe "Home", type: :request do
         expect(response).to have_http_status(:ok)
       end
 
+      it "tells an account without a debrid key what playback needs" do
+        get root_path
+
+        expect(response.body).to include("Streaming needs a debrid API key")
+      end
+
+      it "says nothing about a key once the account has one" do
+        user.update!(realdebrid_api_key: "rd_home_key")
+
+        get root_path
+
+        expect(response.body).not_to include("Streaming needs a debrid API key")
+      end
+
+      it "says nothing about a key when the provider carries its own" do
+        allow(StreamProvider).to receive(:keyless_provider_available?).and_return(true)
+
+        get root_path
+
+        expect(response.body).not_to include("Streaming needs a debrid API key")
+      end
+
       it "does not show another user's cached recommendations" do
         other_user = create(:user)
         cache.write("recommendations/user/#{other_user.id}", [

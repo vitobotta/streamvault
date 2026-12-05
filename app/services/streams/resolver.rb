@@ -200,9 +200,15 @@ module Streams
       elsif [ 200, 206 ].include?(response.status)
         resolve_url
       end
-      return if source_url.blank? || source_url.match?(BLOCKED_PATTERNS)
+      return if source_url.blank?
 
-      ResolvedSource.new(url: source_url)
+      source = ResolvedSource.new(url: source_url)
+      # An addon answers an unavailable release with a placeholder clip named
+      # after the problem. A debrid download URL ends in the release's own
+      # file name, which may contain any of these words ("Downloading Nancy").
+      return if source.service.nil? && source_url.match?(BLOCKED_PATTERNS)
+
+      source
     rescue ResolvedSource::Invalid
       nil
     end

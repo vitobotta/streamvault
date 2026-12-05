@@ -14,9 +14,12 @@
       seasons = @metadata[:total_seasons].to_i
     %>
     <div class="content-preview__head">
-      <div class="content-preview__poster <%= 'poster-card__art--fallback' if @metadata[:poster_url].blank? %>">
+      <div class="content-preview__poster <%= 'poster-card__art--fallback' if @metadata[:poster_url].blank? %>"
+           data-controller="poster" data-poster-missing-class="poster-card__art--fallback">
         <% if @metadata[:poster_url].present? %>
-          <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster" decoding="async">
+          <img src="<%= poster_url_for(@metadata[:poster_url]) %>" alt="<%= @metadata[:title] %> poster" decoding="async"
+               data-poster-target="image" data-action="error->poster#missing">
+          <span class="poster-card__initial" aria-hidden="true" data-poster-target="placeholder" hidden><%= @metadata[:title].to_s[0].to_s.upcase %></span>
         <% else %>
           <span class="poster-card__initial" aria-hidden="true"><%= @metadata[:title].to_s[0].to_s.upcase %></span>
         <% end %>
@@ -94,6 +97,8 @@
           <span data-toggle-icon><%= icon :wishlist %></span>
           <span data-toggle-label><%= @in_wishlist ? "On wishlist" : "Wishlist" %></span>
         </button>
+        <%# Live region for a failed toggle (toggle_button_controller). %>
+        <p class="collection-status" role="status" data-collection-status></p>
       </div>
 
       <%= link_to details_path, class: "content-preview__more", data: { page_loader: "link" } do %>

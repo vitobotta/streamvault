@@ -1,9 +1,13 @@
 <%
   # One playable release row. `play_params` carries the title/episode identity;
-  # the stream itself contributes only per-release fields.
+  # the release itself travels as a sealed token, because its resolve URL
+  # embeds the debrid key and must not reach the page.
   stream = local_assigns.fetch(:stream)
   play_params = local_assigns.fetch(:play_params)
   button_class = local_assigns.fetch(:button_class, "btn-secondary btn-sm")
+  # Providers put seeders, size and flags on further lines; the first line is
+  # the release name, which is what tells one "Watch" button from the next.
+  release_name = (stream[:title] || stream[:name]).to_s.lines.first.to_s.strip
 %>
 <div class="source-row">
   <div class="min-w-0 flex-1">
@@ -30,14 +34,9 @@
   </div>
   <div class="shrink-0">
     <%= button_to "Watch", streaming_index_path,
-                  params: play_params.merge(
-                    resolve_url: stream[:resolve_url],
-                    filename: stream[:filename],
-                    raw_size: stream[:raw_size],
-                    video_codec: stream[:video_codec],
-                    compatibility_score: stream[:compatibility_score]
-                  ),
+                  params: play_params.merge(selection: stream_selection_token(stream, play_params)),
                   class: button_class,
+                  aria: { label: "Watch #{release_name}".strip },
                   data: { page_loader: "stream", page_loader_message: "Finding a working stream..." } %>
   </div>
 </div>

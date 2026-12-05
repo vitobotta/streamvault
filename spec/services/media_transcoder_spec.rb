@@ -129,6 +129,66 @@ RSpec.describe Media::Transcoder do
     end
   end
 
+  describe "remote input restrictions" do
+    let(:url) { "https://example.test/protocols.mkv" }
+    let(:whitelist) { [ "-protocol_whitelist", "http,https,tcp,tls,crypto" ] }
+
+    it "limits every probe to network protocols, ahead of the input" do
+      commands = []
+      allow(described_class).to receive(:capture_command) do |command, **|
+        commands << command
+        capture_result({ "streams" => [], "format" => {} }.to_json)
+      end
+
+      described_class.probe_media_info(url)
+      described_class.probe_duration("#{url}?duration")
+
+      expect(commands.size).to eq(2)
+      commands.each do |command|
+        expect(command.each_cons(2)).to include(whitelist)
+        # An input option only applies when it comes before the input.
+        input = command.index { |argument| argument.start_with?(url) }
+        expect(command.index("-protocol_whitelist")).to be < input
+      end
+    end
+  end
+
+  describe "probe failures" do
+    let(:url) { "https://example.test/flaky.mkv" }
+    let(:good_probe) do
+      { "streams" => [
+        { "index" => 0, "codec_type" => "video", "codec_name" => "hevc", "color_transfer" => "smpte2084" },
+        { "index" => 1, "codec_type" => "audio", "codec_name" => "aac", "channels" => 2 }
+      ] }.to_json
+    end
+
+    it "does not remember a failed probe as a file without tracks" do
+      allow(described_class).to receive(:capture_command)
+        .and_return(capture_result("", success: false), capture_result(good_probe))
+
+      failed = described_class.probe_media_info(url)
+      retried = described_class.probe_media_info(url)
+
+      expect(failed[:media_tracks][:audio]).to be_empty
+      expect(failed[:video_stream]).to eq({})
+      expect(retried[:media_tracks][:audio].size).to eq(1)
+      expect(retried[:video_stream]).to include(codec_name: "hevc")
+      expect(described_class).to have_received(:capture_command).twice
+    end
+
+    it "asks for the colour fields that decide HDR tone mapping" do
+      commands = []
+      allow(described_class).to receive(:capture_command) do |command, **|
+        commands << command
+        capture_result(good_probe)
+      end
+
+      described_class.probe_media_info("https://example.test/hdr.mkv")
+
+      expect(commands.flatten.join(" ")).to include("color_transfer")
+    end
+  end
+
   shared_examples "source chapter metadata" do |probe_method|
     let(:input_url) { "https://example.test/episode-chapters.mkv" }
     let(:probe_data) do

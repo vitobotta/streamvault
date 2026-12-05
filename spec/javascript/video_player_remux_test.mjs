@@ -30,6 +30,34 @@ test("remux seeks FFmpeg to the target while skipping from the keyframe timeline
   assert.equal(loadArgs[3], 1)
 })
 
+test("the remux fallback builds its URL like every other MSE start", () => {
+  const player = new VideoPlayerController()
+  let fallbackUrl
+  player.remuxLoadToken = 0
+  player.remuxLoadCleanup = null
+  player.element = { dataset: {} }
+  // The URL still carries the tracks of an earlier selection.
+  player.streamingUrlValue = "/transcode?source=abc&audio_stream=2&subtitle_stream=5&quality=1080p"
+  player.selectedAudioStream = null
+  player.selectedSubtitleStream = null
+  player.subtitleTracks = []
+  player.quality = "720p"
+  player.setupMseSource = (url) => { fallbackUrl = url }
+
+  player.fallbackRemuxToMse(125)
+
+  const params = new URL(fallbackUrl, "https://streamvault.test").searchParams
+  assert.equal(params.get("start_seconds"), "125")
+  assert.equal(params.get("source"), "abc")
+  assert.equal(params.has("audio_stream"), false)
+  assert.equal(params.has("subtitle_stream"), false)
+  assert.equal(params.get("quality"), "720p")
+  assert.equal(player.streamingUrlValue, fallbackUrl)
+  assert.equal(player.element.dataset.videoPlayerStreamingUrlValue, fallbackUrl)
+  assert.equal(player.startSecondsValue, 125)
+  assert.equal(player.remuxDirectPlay, false)
+})
+
 test("failed remux seek planning falls back to an exact MSE transcode", async () => {
   const player = new VideoPlayerController()
   player.remuxLoadToken = 0

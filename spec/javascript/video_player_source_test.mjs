@@ -106,6 +106,115 @@ test("clearing cues cancels stale loads and invalidates the remembered window", 
   assert.equal(player.subtitleCues.length, 0)
 })
 
+test("a backward seek keeps the cues it requested while the old session is still installed", () => {
+  const player = new VideoPlayerController()
+  // HLS and remux keep the previous offset until the new source is installed,
+  // so the playhead still reads 50:00 when the 16:40 window answers.
+  player.videoTarget = { currentTime: 0 }
+  player.startSecondsValue = 3000
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hasSubtitleOverlayTarget = false
+  player.subtitleRetryAfter = 0
+  player.subtitleCues = []
+
+  player.applySubtitleResponse({
+    ok: true, status: 200, text: "WEBVTT\n\n16:40.000 --> 16:42.000\nEarlier scene\n"
+  }, 998)
+  assert.deepEqual(player.subtitleCues.map((cue) => [cue.start, cue.end, cue.text]), [[1000, 1002, "Earlier scene"]])
+
+  // An empty follow-up window must not prune them against the old playhead either.
+  player.applySubtitleResponse({ ok: true, status: 204, text: "" }, 1003)
+  assert.equal(player.subtitleCues.length, 1)
+})
+
+test("cues well behind both the playhead and the requested window are still pruned", () => {
+  const player = new VideoPlayerController()
+  player.videoTarget = { currentTime: 20 }
+  player.startSecondsValue = 1000
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hasSubtitleOverlayTarget = false
+  player.subtitleRetryAfter = 0
+  player.subtitleCues = [{ start: 1000, end: 1002, text: "Old" }]
+
+  player.applySubtitleResponse({
+    ok: true, status: 200, text: "WEBVTT\n\n17:05.000 --> 17:07.000\nCurrent\n"
+  }, 1018)
+
+  assert.deepEqual(player.subtitleCues.map((cue) => cue.text), ["Current"])
+})
+
+test("a window requested ahead of the playhead does not prune the cue on screen", () => {
+  const player = new VideoPlayerController()
+  player.videoTarget = { currentTime: 5 }
+  player.startSecondsValue = 1000
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hasSubtitleOverlayTarget = false
+  player.subtitleRetryAfter = 0
+  player.subtitleCues = [{ start: 1003, end: 1006, text: "On screen" }]
+
+  player.applySubtitleResponse({
+    ok: true, status: 200, text: "WEBVTT\n\n17:05.000 --> 17:07.000\nNext window\n"
+  }, 1018)
+
+  assert.deepEqual(player.subtitleCues.map((cue) => cue.text), ["On screen", "Next window"])
+})
+
+for (const readyState of [0, 1]) {
+  test(`a primed direct source that already failed is loaded again (readyState ${readyState})`, () => {
+    const player = new VideoPlayerController()
+    const assignments = []
+    player.playbackId = "playback-1"
+    player.directStreamUrlValue = "/direct_stream?url=movie.mp4"
+    player.startSecondsValue = 0
+    player.mediaSource = null
+    player.fetchController = null
+    const directUrl = player.urlWithPlaybackId(player.directStreamUrlValue)
+    let src = directUrl
+    player.primedDirectPlayUrl = directUrl
+    player.videoTarget = {
+      autoplay: true, readyState, error: { code: 4, message: "" },
+      get src() { return src },
+      set src(value) { assignments.push(value); src = value },
+      addEventListener: () => {},
+      play: () => Promise.resolve()
+    }
+
+    player.startDirectPlay()
+
+    // The failure happened before direct play was active, so nothing handled
+    // it: only a fresh load can reach the fallback in onVideoError.
+    assert.deepEqual(assignments, [directUrl])
+    assert.equal(player.directPlayActive, true)
+  })
+}
+
+test("a healthy primed direct source is kept without a second load", () => {
+  const player = new VideoPlayerController()
+  const assignments = []
+  player.playbackId = "playback-1"
+  player.directStreamUrlValue = "/direct_stream?url=movie.mp4"
+  player.startSecondsValue = 0
+  player.mediaSource = null
+  player.fetchController = null
+  const directUrl = player.urlWithPlaybackId(player.directStreamUrlValue)
+  let src = directUrl
+  player.primedDirectPlayUrl = directUrl
+  player.videoTarget = {
+    autoplay: true, readyState: 1, error: null,
+    get src() { return src },
+    set src(value) { assignments.push(value); src = value },
+    addEventListener: () => {},
+    play: () => Promise.resolve()
+  }
+
+  player.startDirectPlay()
+
+  assert.deepEqual(assignments, [])
+})
+
 test("HLS receives selected audio and bitmap subtitle tracks but not text overlays", () => {
   const player = new VideoPlayerController()
   player.selectedAudioStream = "2"
@@ -521,15 +630,16 @@ test("native direct network failure falls back to remux before video transcoding
     error: { code: 2, message: "network failed" },
     src: "/direct_stream",
     currentSrc: "/direct_stream",
-    readyState: 0,
+    currentTime: 120.9,
+    readyState: 2,
     networkState: 3
   }
   player.directPlayActive = true
   player.remuxDirectPlay = false
+  player.startSecondsValue = 60
   player.streamRecoveryAttempts = 0
   player.tracksData = { remux_direct_playable: true, video_codec: "hevc" }
   player.element = { dataset: {} }
-  player.currentPlaybackPosition = () => 120.9
   player.isHls = () => false
   player.burnedSubtitleSelected = () => false
   player.browserCanPlayCodec = () => true
@@ -581,17 +691,18 @@ test("native HEVC decode and unsupported-source errors bypass copy remux", () =>
       error: { code, message: "cannot decode" },
       src: "/direct_stream",
       currentSrc: "/direct_stream",
-      readyState: 0,
+      currentTime: 120.9,
+      readyState: 2,
       networkState: 3
     }
     player.directPlayActive = true
     player.remuxDirectPlay = false
+    player.startSecondsValue = 60
     player.streamRecoveryAttempts = 0
     player.tracksData = { remux_direct_playable: true, video_codec: "hevc" }
     player.element = {
       dataset: { videoPlayerStreamingUrlValue: "/transcode?url=movie.mp4" }
     }
-    player.currentPlaybackPosition = () => 120.9
     player.isHls = () => false
     player.burnedSubtitleSelected = () => false
     player.browserCanPlayCodec = () => true
@@ -615,6 +726,8 @@ test("auto quality downgrade moves direct playback onto the transcode path", () 
   player.autoQualityStalls = 1
   player.directPlayActive = true
   player.remuxDirectPlay = true
+  player.videoTarget = { currentTime: 300, readyState: 3 }
+  player.startSecondsValue = 1200
   player.syncQualitySelect = () => {}
   player.reportStall = () => {}
 
@@ -625,4 +738,204 @@ test("auto quality downgrade moves direct playback onto the transcode path", () 
   // must not be allowed to load the unlimited source.
   assert.equal(player.directPlayActive, false)
   assert.equal(player.remuxDirectPlay, false)
+  // Remux time is already session-relative, so its offset stays.
+  assert.equal(player.startSecondsValue, 1200)
+  assert.equal(player.currentPlaybackPosition(), 1500)
+})
+
+function nativeDirectPlayer({ currentTime = 1500, startSeconds = 1200, readyState = 3 } = {}) {
+  const player = new VideoPlayerController()
+  const listeners = new Map()
+  const transcodeUrls = []
+  player.videoTarget = {
+    currentTime, readyState, networkState: 2, paused: false, ended: false, seeking: false,
+    src: "https://streamvault.test/direct_stream?url=movie.mp4",
+    currentSrc: "https://streamvault.test/direct_stream?url=movie.mp4",
+    error: null,
+    buffered: timeRanges([]),
+    pause() {},
+    load() { this.currentTime = 0; this.readyState = 0 },
+    addEventListener(name, callback) { listeners.set(name, [ ...(listeners.get(name) || []), callback ]) },
+    removeEventListener() {}
+  }
+  Object.assign(player, {
+    playbackId: "playback-1",
+    startSecondsValue: startSeconds,
+    directPlayActive: true,
+    remuxDirectPlay: false,
+    hlsSessionId: null,
+    playbackStarted: true,
+    userPaused: false,
+    streamRecoveryActive: false,
+    streamRecoveryAttempts: 0,
+    quality: "auto",
+    autoQuality: true,
+    autoQualityStalls: 0,
+    selectedAudioStream: null,
+    selectedSubtitleStream: null,
+    subtitleTracks: [],
+    directStreamUrlValue: "/direct_stream?url=movie.mp4",
+    streamingUrlValue: "/transcode?source=token&start_seconds=1200",
+    element: { dataset: {
+      videoPlayerStartSecondsValue: String(startSeconds),
+      videoPlayerStreamingUrlValue: "/transcode?source=token&start_seconds=1200"
+    } },
+    reportStall() {},
+    showSeekingOverlay() {},
+    showBufferingOverlay() {},
+    clearSubtitleCues() {},
+    reloadTextSubtitlesAt() {},
+    clearStallWatchdog() {},
+    stopProgressWatchdog() {},
+    startStallWatchdog() {},
+    setupMseSource(url) { transcodeUrls.push(url) }
+  })
+  return {
+    player, transcodeUrls,
+    emit(name) {
+      const callbacks = listeners.get(name) || []
+      listeners.delete(name)
+      callbacks.forEach((callback) => callback())
+    }
+  }
+}
+
+test("a manual quality change on native direct play restarts at the same position", () => {
+  const { player, transcodeUrls } = nativeDirectPlayer()
+
+  player.changeQuality({ target: { value: "720p" } })
+
+  // currentTime is already absolute on native direct play: the resume offset
+  // must not be added a second time when the flags flip.
+  assert.equal(player.directPlayActive, false)
+  assert.equal(player.startSecondsValue, 1500)
+  assert.equal(player.element.dataset.videoPlayerStartSecondsValue, "1500")
+  assert.equal(transcodeUrls.length, 1)
+  assert.match(transcodeUrls[0], /start_seconds=1500(&|$)/)
+  assert.match(transcodeUrls[0], /quality=720p/)
+})
+
+test("an automatic quality step-down on native direct play reconnects at the same position", async () => {
+  const { player, transcodeUrls } = nativeDirectPlayer()
+  // The second stall of the session is the one that steps down.
+  player.autoQualityStalls = 1
+
+  player.handleStreamStall("stall")
+  await Promise.resolve()
+
+  assert.equal(player.quality, "720p")
+  assert.equal(player.directPlayActive, false)
+  assert.equal(player.startSecondsValue, 1500)
+  assert.equal(transcodeUrls.length, 1)
+  assert.match(transcodeUrls[0], /start_seconds=1500(&|$)/)
+  assert.match(transcodeUrls[0], /quality=720p/)
+})
+
+test("leaving native direct play keeps the playback position stable for later readers", () => {
+  const { player } = nativeDirectPlayer()
+
+  assert.equal(player.leaveDirectPlay(), 1500)
+  assert.equal(player.directPlayActive, false)
+  assert.equal(player.remuxDirectPlay, false)
+  assert.equal(player.currentPlaybackPosition(), 1500)
+})
+
+for (const fallback of [ "transcode", "remux", "hls" ]) {
+  test(`a native source that fails before metadata falls back to ${fallback} at the known start position`, () => {
+    // A reconnect reloaded the source at 1:10:00, and the reload failed: the
+    // element is back at currentTime 0 with no metadata.
+    const { player, transcodeUrls } = nativeDirectPlayer({ currentTime: 4200, startSeconds: 1200 })
+    let remuxStarts = 0
+    let hlsStarts = 0
+    player.reconnectDirectPlay()
+    assert.equal(player.videoTarget.currentTime, 0)
+    assert.equal(player.videoTarget.readyState, 0)
+    player.videoTarget.error = { code: fallback === "remux" ? 2 : 4, message: "" }
+    player.isSafari = () => fallback === "hls"
+    player.remuxDirectEligible = () => fallback === "remux"
+    player.startRemuxDirectPlay = () => { remuxStarts += 1 }
+    player.startHlsPlayback = () => { hlsStarts += 1 }
+
+    player.onVideoError({})
+
+    assert.equal(player.startSecondsValue, 4200)
+    assert.equal(player.element.dataset.videoPlayerStartSecondsValue, "4200")
+    assert.equal(remuxStarts, fallback === "remux" ? 1 : 0)
+    assert.equal(hlsStarts, fallback === "hls" ? 1 : 0)
+    if (fallback === "transcode") {
+      assert.equal(transcodeUrls.length, 1)
+      assert.match(transcodeUrls[0], /start_seconds=4200(&|$)/)
+    } else {
+      assert.deepEqual(transcodeUrls, [])
+    }
+  })
+}
+
+test("a resumed native source that cannot be opened falls back at the resume point", () => {
+  const { player, transcodeUrls } = nativeDirectPlayer({ currentTime: 0, startSeconds: 1200, readyState: 0 })
+  player.videoTarget.error = { code: 4, message: "" }
+
+  player.onVideoError({})
+
+  assert.match(transcodeUrls[0], /start_seconds=1200(&|$)/)
+  assert.equal(player.startSecondsValue, 1200)
+})
+
+test("a native reconnect listener does not seek a replacement source", () => {
+  const { player, emit } = nativeDirectPlayer({ currentTime: 4200, startSeconds: 0 })
+  let plays = 0
+  player.requestPlayback = async () => { plays += 1; return true }
+  player.reconnectDirectPlay()
+
+  // The reload failed and playback moved to the transcode path, whose
+  // timeline is session-relative: 4200 would be far past its end.
+  player.directPlayActive = false
+  emit("loadedmetadata")
+
+  assert.equal(player.videoTarget.currentTime, 0)
+  emit("seeked")
+  assert.equal(plays, 0)
+})
+
+test("a superseded native reconnect listener leaves the seek to the newer reload", () => {
+  const { player, emit } = nativeDirectPlayer({ currentTime: 100, startSeconds: 0 })
+  let plays = 0
+  player.requestPlayback = async () => { plays += 1; return true }
+  player.reconnectDirectPlay()
+  player.videoTarget.currentTime = 250
+  player.videoTarget.readyState = 3
+  player.reconnectDirectPlay()
+
+  emit("loadedmetadata")
+  emit("seeked")
+
+  assert.equal(player.videoTarget.currentTime, 250)
+  assert.equal(plays, 1)
+})
+
+test("a native resume listener does not seek a replacement source", () => {
+  const { player, emit } = nativeDirectPlayer({ currentTime: 0, startSeconds: 1200, readyState: 0 })
+  player.mediaSource = null
+  player.fetchController = null
+  player.primedDirectPlayUrl = null
+  player.requestPlayback = async () => true
+  player.startDirectPlay()
+
+  player.directPlayActive = false
+  emit("loadedmetadata")
+
+  assert.equal(player.videoTarget.currentTime, 0)
+})
+
+test("a native resume listener still seeks its own source to the resume point", () => {
+  const { player, emit } = nativeDirectPlayer({ currentTime: 0, startSeconds: 1200, readyState: 0 })
+  player.mediaSource = null
+  player.fetchController = null
+  player.primedDirectPlayUrl = null
+  player.requestPlayback = async () => true
+  player.startDirectPlay()
+
+  emit("loadedmetadata")
+
+  assert.equal(player.videoTarget.currentTime, 1200)
 })

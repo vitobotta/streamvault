@@ -13,6 +13,11 @@ class CollectionEntry < ApplicationRecord
   belongs_to :user
 
   validates :imdb_id, :title, presence: true
+  # Checked when the row is made: the id never changes afterwards, and a
+  # legacy row must stay editable.
+  validates :imdb_id, format: { with: ContentRef::IMDB_ID_PATTERN }, on: :create
+  validates :title, length: { maximum: PlaybackProgress::TITLE_MAX_LENGTH }
+  validates :poster_url, length: { maximum: PlaybackProgress::POSTER_URL_MAX_LENGTH }
   validates :imdb_id, uniqueness: { scope: :user_id, message: "already in your collection" }
   validates :series_total_episodes, numericality: { greater_than_or_equal_to: 0 }, allow_nil: true
   validates :year, numericality: { greater_than: 1800, less_than: 2100 }, allow_nil: true

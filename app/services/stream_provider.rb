@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
-# Factory that returns the configured stream provider(s).
+# Factory that returns the configured stream provider(s). Every provider in
+# the list is queried and the results are merged; the order only decides
+# which copy of a duplicate release is kept.
 #
 # STREAM_PROVIDER env var:
 #   "torrentio"   → Torrentio only (default)
-#   "comet"       → Comet primary, Torrentio fallback
-#   "aiostreams"  → AIOStreams primary, Torrentio fallback
-#   "auto"        → AIOStreams (if configured), Comet (if configured),
-#                   then Torrentio
+#   "comet"       → Comet (if COMET_URL is set) and Torrentio
+#   "aiostreams"  → AIOStreams (if configured) and Torrentio
+#   "auto"        → AIOStreams and Comet (each if configured), and Torrentio
 #
 # Every usable debrid credential is passed to Torrentio and Comet, which embed
 # it in their addon URL/config: with both RealDebrid and TorBox keys the addons

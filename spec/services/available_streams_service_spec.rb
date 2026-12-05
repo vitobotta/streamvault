@@ -21,6 +21,32 @@ RSpec.describe AvailableStreamsService do
     expect(provider).to have_received(:streams).once
   end
 
+  it "seals the cached listing so the key in a resolve URL is not stored in the clear" do
+    allow(provider).to receive(:streams).and_return(
+      stream_result(resolve_url: "https://provider.test/resolve/test_key/movie.mp4")
+    )
+
+    first = service.call(imdb_id: "tt1375666", type: "movie")
+    stored = cache.instance_variable_get(:@data).values.map { |entry| Marshal.dump(entry) }.join
+    second = service.call(imdb_id: "tt1375666", type: "movie")
+
+    expect(stored).not_to include("test_key")
+    expect(stored).not_to include("provider.test")
+    expect(second.data.map(&:to_h)).to eq(first.data.map(&:to_h))
+    expect(provider).to have_received(:streams).once
+  end
+
+  it "refetches when a cached listing cannot be opened" do
+    allow(provider).to receive(:streams).and_return(stream_result("movie.mp4"))
+    service.call(imdb_id: "tt1375666", type: "movie")
+    cache.instance_variable_get(:@data).each_key { |key| cache.write(key, "tampered") }
+
+    result = service.call(imdb_id: "tt1375666", type: "movie")
+
+    expect(result).to be_success
+    expect(provider).to have_received(:streams).twice
+  end
+
   it "does not cache failed listings" do
     allow(provider).to receive(:streams).and_return(ServiceResult.failure("provider unavailable"))
 

@@ -13,6 +13,7 @@ module Playback
       duration = duration_seconds.to_i
       return ServiceResult.failure("Invalid progress data") unless progress.positive?
 
+      attempts = 0
       is_new = false
       entry = @user.playback_progresses.find_or_initialize_by(
         imdb_id: content_ref.imdb_id,
@@ -21,11 +22,14 @@ module Playback
         episode_number: content_ref.episode || 0
       ) { is_new = true }
       entry.assign_attributes(
-        title: display_title(content_ref, title),
+        title: display_title(content_ref, title).to_s.first(PlaybackProgress::TITLE_MAX_LENGTH),
         poster_url: poster_url.presence || stored_poster(content_ref),
         watched_at: Time.current,
         progress_seconds: progress,
-        duration_seconds: duration,
+        # The player reports 0 until it knows the length. Keep the length
+        # already saved, or the row loses its percentage and its place in
+        # the watched logic until the next save.
+        duration_seconds: duration.positive? ? duration : entry.duration_seconds.to_i,
         # Real playback supersedes a manual "mark watched" flag. Completion is
         # still derived from the saved percentage, so finishing the file keeps
         # the title watched without leaving a stale manual flag behind.
@@ -34,6 +38,13 @@ module Playback
       entry.save!
       RefreshRecommendationsJob.enqueue_debounced(@user.id) if is_new
       ServiceResult.success(entry)
+    rescue ActiveRecord::RecordNotUnique
+      # Two first saves for the same title raced (two tabs, or the unload
+      # save overlapping the timer). The row exists now, so update it.
+      attempts += 1
+      retry if attempts < 2
+
+      ServiceResult.failure("Failed to save progress")
     rescue ActiveRecord::RecordInvalid => e
       ServiceResult.failure(e.message)
     rescue StandardError => e

@@ -49,27 +49,29 @@ Edit `Caddyfile`:
 ### 5. Start Caddy on the VPS
 
 ```bash
-cd tailscale-proxy
+cd proxy/app
 docker compose up -d
 ```
 
 Caddy auto-provisions Let's Encrypt certificates.
 
-### 6. Run the app on your home computer
+### 6. Run StreamVault on your home computer
+
+Run the normal Compose stack from the repository root, as described in the main [README](../../README.md#quick-start). Caddy terminates TLS in front of the app in this layout, so set these three values in the app's `.env` first:
 
 ```bash
-# Bind to the Tailscale IP (not localhost) so Caddy can reach it
-RAILS_ENV=production \
-  DATABASE_URL="postgres://..." \
-  SECRET_KEY_BASE="..." \
-  RAILS_MASTER_KEY="..." \
-  bin/rails server -b 100.x.x.x -p 3000
+APP_DOMAIN=media.example.com
+FORCE_SSL=true
+ASSUME_SSL=true
 ```
 
-Or with Puma directly:
+Then start it:
+
 ```bash
-bundle exec puma -b tcp://100.x.x.x:3000
+docker compose up -d --build
 ```
+
+Compose publishes the app on port 3000 of the home machine (`PORT` in `.env`), which is the port the Caddyfile points at. `.env.example` ships `FORCE_SSL` and `ASSUME_SSL` as `false` for the plain HTTP quick start. Left that way behind Caddy, session cookies are not marked Secure and no HSTS header is sent.
 
 ### 7. Access
 

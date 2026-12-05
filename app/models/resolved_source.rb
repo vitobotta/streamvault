@@ -7,8 +7,13 @@ require "uri"
 class ResolvedSource
   PURPOSE = "resolved-source"
   TOKEN_TTL = 12.hours
-  REALDEBRID_HOSTS = %w[real-debrid.com download.real-debrid.com streaming.real-debrid.com].freeze
-  TORBOX_HOSTS = %w[torbox.app].freeze
+  # Media is served from subdomains of these domains (for example
+  # lon1.download.real-debrid.com, store-1.torbox.app). The apex and the
+  # API/site hosts are never media hosts: accepting them would let a source
+  # URL point the server, with the account's bearer key, at the debrid API.
+  REALDEBRID_DOMAIN = "real-debrid.com"
+  TORBOX_DOMAIN = "torbox.app"
+  NON_MEDIA_SUBDOMAINS = %w[api www app my auth support docs api-docs search-api].freeze
   PRIVATE_NETWORKS = %w[
     0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16
     172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16
@@ -53,7 +58,7 @@ class ResolvedSource
   # Only RealDebrid download hosts need the account bearer token.  Sending a
   # RealDebrid key to a TorBox or AIOStreams host would leak it.
   def request_headers(user)
-    return {} unless service == "realdebrid"
+    return {} unless service == "realdebrid" && debrid_media_host?(uri.host.to_s.downcase, REALDEBRID_DOMAIN)
 
     key = user.respond_to?(:effective_realdebrid_api_key) ? user.effective_realdebrid_api_key : user.realdebrid_api_key
     return {} if key.blank?
@@ -84,8 +89,7 @@ class ResolvedSource
     return false unless uri.is_a?(URI::HTTPS) && uri.host.present?
 
     host = uri.host.downcase
-    return true if REALDEBRID_HOSTS.any? { |allowed| host_matches?(host, allowed) }
-    return true if TORBOX_HOSTS.any? { |allowed| host_matches?(host, allowed) }
+    return true if debrid_media_host?(host, REALDEBRID_DOMAIN) || debrid_media_host?(host, TORBOX_DOMAIN)
 
     # A provider/addon host is optional configuration; a failure to read it
     # must not reject RealDebrid or TorBox URLs.
@@ -98,10 +102,17 @@ class ResolvedSource
     allowed.present? && (host == allowed || host.end_with?(".#{allowed}"))
   end
 
+  def debrid_media_host?(host, domain)
+    return false unless host.end_with?(".#{domain}")
+
+    subdomain = host.delete_suffix(".#{domain}")
+    NON_MEDIA_SUBDOMAINS.exclude?(subdomain) && NON_MEDIA_SUBDOMAINS.none? { |label| subdomain.end_with?(".#{label}") }
+  end
+
   def inferred_service
     host = uri.host.to_s.downcase
-    return "realdebrid" if REALDEBRID_HOSTS.any? { |allowed| host_matches?(host, allowed) }
-    return "torbox" if TORBOX_HOSTS.any? { |allowed| host_matches?(host, allowed) }
+    return "realdebrid" if debrid_media_host?(host, REALDEBRID_DOMAIN)
+    return "torbox" if debrid_media_host?(host, TORBOX_DOMAIN)
 
     nil
   end

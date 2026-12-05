@@ -12,6 +12,18 @@ namespace :admin do
     puts "#{user.email} is now an administrator."
   end
 
+  desc "Set a new random password for an account and print it once"
+  task :reset_password, [ :email ] => :environment do |_task, args|
+    abort("Usage: bin/rails \"admin:reset_password[user@example.com]\"") if args[:email].blank?
+    user = User.find_by(email: args[:email].to_s.strip.downcase)
+    abort("No account with #{args[:email]}") unless user
+
+    password = SecureRandom.base58(20)
+    user.update!(password: password, password_confirmation: password)
+    puts "New password for #{user.email}: #{password}"
+    puts "Sign in with it, then change it in Settings."
+  end
+
   desc "List the accounts that can reach the Team page"
   task list: :environment do
     admins = User.where(admin: true).order(:id).pluck(:email)

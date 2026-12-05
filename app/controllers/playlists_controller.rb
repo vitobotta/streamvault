@@ -44,7 +44,7 @@ class PlaylistsController < ApplicationController
       redirect_to playlist_path(@playlist), notice: "Playlist updated."
     else
       @items = parental_content_policy.filter(@playlist.playlist_items.ordered)
-    @ordered_ids = @playlist.playlist_items.ordered.pluck(:id)
+      @ordered_ids = @playlist.playlist_items.ordered.pluck(:id)
       render :show, status: :unprocessable_entity
     end
   end

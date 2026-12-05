@@ -6,10 +6,10 @@ require 'simplecov'
 SimpleCov.start :rails do
   enable_coverage :branch
   minimum_coverage line: 85, branch: 50
-  add_filter '/spec/'
-  add_filter '/config/'
-  add_filter '/vendor/'
-  track_files 'app/**/*.rb'
+  skip '/spec/'
+  skip '/config/'
+  skip '/vendor/'
+  cover 'app/**/*.rb', 'lib/**/*.rb'
 end
 
 ENV['RAILS_ENV'] ||= 'test'
@@ -35,6 +35,9 @@ end
 RSpec.configure do |config|
   # FactoryBot
   config.include FactoryBot::Syntax::Methods
+
+  # travel_to and freeze_time, undone after each example
+  config.include ActiveSupport::Testing::TimeHelpers
 
   # Devise helpers for request specs
   config.include Devise::Test::IntegrationHelpers, type: :request

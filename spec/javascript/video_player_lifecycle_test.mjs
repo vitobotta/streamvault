@@ -728,6 +728,39 @@ test("starting playback respects a deliberate user mute", async () => {
   assert.equal(video.muted, true)
 })
 
+test("the mute button label follows the muted state", () => {
+  const { player, video } = fixture()
+  Object.assign(player, { volumeIconTarget: target(), muteIconTarget: target(), muteButtonTarget: target(), hasMuteButtonTarget: true })
+  video.volume = 1
+  video.muted = true
+  player.updateVolumeIcon()
+  assert.equal(player.muteButtonTarget.getAttribute("aria-label"), "Unmute")
+  video.muted = false
+  player.updateVolumeIcon()
+  assert.equal(player.muteButtonTarget.getAttribute("aria-label"), "Mute")
+  video.volume = 0
+  player.updateVolumeIcon()
+  assert.equal(player.muteButtonTarget.getAttribute("aria-label"), "Unmute")
+})
+
+test("the play button label follows the paused state", () => {
+  const { player, video } = fixture()
+  Object.assign(player, { playIconTarget: target(), pauseIconTarget: target(), playButtonTarget: target(), hasPlayButtonTarget: true })
+  video.paused = true
+  player.updatePlayIcon()
+  assert.equal(player.playButtonTarget.getAttribute("aria-label"), "Play")
+  assert.equal(player.pauseIconTarget.classes.has("hidden"), true)
+  video.paused = false
+  player.updatePlayIcon()
+  assert.equal(player.playButtonTarget.getAttribute("aria-label"), "Pause")
+  assert.equal(player.playIconTarget.classes.has("hidden"), true)
+})
+
+test("the stream info names the source without naming a provider", () => {
+  const { player } = connectedFixture()
+  assert.equal(player.sourceUrlTarget.textContent, "Protected debrid source")
+})
+
 test("native unmute updates the volume icon without changing playback", () => {
   const { player, video } = fixture()
   player.volumeIconTarget = target()
@@ -772,6 +805,98 @@ for (const action of ["disconnect", "stopPlaybackForNavigation", "togglePlay"]) 
     assert.equal(video.muted, false)
   })
 }
+
+test("pagehide saves progress and stops the HLS session with keepalive requests", () => {
+  const { player, context } = connectedFixture()
+  const requests = []
+  // Use the real coordinator, progress reporter and HLS client from here on.
+  delete player.playbackCoordinator
+  delete player.saveProgressSync
+  context.fetch = (url, options) => { requests.push({ url, options }); return Promise.resolve({ ok: true }) }
+  Object.assign(player, { hlsSessionId: "live", imdbIdValue: "tt0000001", typeValue: "movie" })
+
+  context.window.listeners.get("pagehide")({ persisted: false })
+
+  assert.deepEqual(requests.map((request) => [request.options.method, request.url]), [
+    ["PATCH", "/streaming/play/progress"],
+    ["POST", "/hls/live/stop"]
+  ])
+  assert.equal(requests.every((request) => request.options.keepalive === true), true)
+  assert.equal(JSON.parse(requests[0].options.body).progress_seconds, 10)
+  assert.equal(player.hlsSessionId, null)
+})
+
+test("pagehide after an in-player navigation does not save a second time", () => {
+  const { player, context } = connectedFixture()
+  let saves = 0
+  let stops = 0
+  player.saveProgressSync = () => { saves += 1 }
+  player.stopHlsSession = async () => { stops += 1 }
+  player.navigatingAway = true
+
+  context.window.listeners.get("pagehide")({ persisted: false })
+
+  assert.equal(saves, 0)
+  assert.equal(stops, 1)
+})
+
+test("a back/forward cache restore reloads the page instead of showing a dead player", () => {
+  const { player, context } = connectedFixture()
+  let reloads = 0
+  context.window.location.reload = () => { reloads += 1 }
+  player.stopPlaybackForNavigation()
+
+  context.window.listeners.get("pageshow")({ persisted: false })
+  assert.equal(reloads, 0)
+  context.window.listeners.get("pageshow")({ persisted: true })
+  assert.equal(reloads, 1)
+})
+
+test("disconnect removes the page lifecycle listeners", () => {
+  const { player, context } = connectedFixture()
+  for (const name of ["beforeunload", "pagehide", "pageshow"]) {
+    assert.equal(context.window.listeners.has(name), true, name)
+  }
+  player.disconnect()
+  for (const name of ["beforeunload", "pagehide", "pageshow"]) {
+    assert.equal(context.window.listeners.has(name), false, name)
+  }
+})
+
+function trackUnhandledRejections(t) {
+  const unhandled = []
+  const record = (reason) => { unhandled.push(reason) }
+  process.on("unhandledRejection", record)
+  t.after(() => process.off("unhandledRejection", record))
+  return unhandled
+}
+
+for (const action of ["enter", "exit"]) {
+  test(`a denied fullscreen ${action} is not an unhandled rejection`, async (t) => {
+    const { player, context } = fixture()
+    const unhandled = trackUnhandledRejections(t)
+    const calls = []
+    const denied = (name) => () => { calls.push(name); return Promise.reject(new TypeError("Fullscreen denied")) }
+    context.document.fullscreenElement = action === "exit" ? {} : null
+    context.document.exitFullscreen = denied("exit")
+    player.element = { requestFullscreen: denied("enter") }
+
+    player.toggleFullscreen()
+    await new Promise((resolve) => setImmediate(resolve))
+
+    assert.deepEqual(calls, [action])
+    assert.deepEqual(unhandled, [])
+  })
+}
+
+test("disconnect removes a pending overlay retry handler", () => {
+  const { player } = connectedFixture()
+  player.showSeekingOverlay("Stream error. Tap to retry.", { force: true })
+  player.setOverlayRetry(() => {})
+  assert.equal(player.seekingOverlayTarget.listeners.has("click"), true)
+  player.disconnect()
+  assert.equal(player.seekingOverlayTarget.listeners.has("click"), false)
+})
 
 test("a native seek retires a waiting callback even when the URL is unchanged", () => {
   const { player, video, fire } = connectedFixture()

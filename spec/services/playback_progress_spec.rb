@@ -24,6 +24,36 @@ RSpec.describe Playback::ProgressWriter do
     expect(RefreshRecommendationsJob).to have_received(:enqueue_debounced).once
   end
 
+  it "keeps a known runtime when a later save arrives without one" do
+    writer.call(content_ref: movie, progress_seconds: 1_800, duration_seconds: 7_200, title: "Inception")
+
+    result = writer.call(content_ref: movie, progress_seconds: 1_805, duration_seconds: 0, title: "Inception")
+
+    expect(result).to be_success
+    expect(result.data.duration_seconds).to eq(7_200)
+    expect(result.data.progress_seconds).to eq(1_805)
+  end
+
+  it "updates the row when two first saves race for the same title" do
+    create(:playback_progress, user: user, imdb_id: movie.imdb_id, content_type: :movie,
+                               progress_seconds: 10, duration_seconds: 7_200)
+    relation = user.playback_progresses
+    calls = 0
+    allow(user).to receive(:playback_progresses).and_return(relation)
+    allow(relation).to receive(:find_or_initialize_by).and_wrap_original do |original, *args|
+      calls += 1
+      raise ActiveRecord::RecordNotUnique, "duplicate key" if calls == 1
+
+      original.call(*args)
+    end
+
+    result = writer.call(content_ref: movie, progress_seconds: 20, duration_seconds: 7_200, title: "Inception")
+
+    expect(result).to be_success
+    expect(user.playback_progresses.count).to eq(1)
+    expect(result.data.progress_seconds).to eq(20)
+  end
+
   it "keeps separate episode rows in the same show" do
     writer.call(content_ref: episode, progress_seconds: 600, duration_seconds: 2_400, title: "Breaking Bad")
     second = ContentRef.new(imdb_id: episode.imdb_id, type: "show", season: 1, episode: 2)
@@ -116,14 +146,14 @@ RSpec.describe Playback::EpisodeSequence do
   it "crosses season boundaries in catalog order" do
     current = ContentRef.new(imdb_id: "tt0903747", type: "show", season: 1, episode: 2)
 
-    expect(sequence.next_after(current).data.to_h).to include(season: 2, episode: 1)
+    expect(sequence.next_episode_after(current).data.content_ref.to_h).to include(season: 2, episode: 1)
     expect(catalog).to have_received(:metadata).with("tt0903747", "show", include_ratings: false)
   end
 
   it "reports series completion at the finale" do
     finale = ContentRef.new(imdb_id: "tt0903747", type: "show", season: 2, episode: 1)
 
-    expect(sequence.next_after(finale).error_code).to eq(:series_complete)
+    expect(sequence.next_episode_after(finale).error_code).to eq(:series_complete)
   end
 end
 

@@ -43,8 +43,13 @@ RSpec.describe "Episode zero playback", type: :request do
     get episode_streams_path(type: "show", imdb_id: imdb_id, season: 2, episode: 0)
     expect(response).to have_http_status(:ok)
     expect(response.body).to include('name="episode" value="0"')
+    # The resolve URL carries the debrid key, so the page holds a sealed
+    # selection instead of the URL.
+    expect(response.body).not_to include("test_key")
+    expect(response.body).not_to include("resolve_url")
+    selection = Nokogiri::HTML(response.body).at_css('input[name="selection"]')["value"]
 
-    post streaming_index_path, params: coordinates.merge(resolve_url: resolve_url, filename: filename)
+    post streaming_index_path, params: coordinates.merge(selection: selection)
 
     expect(response).to have_http_status(:found)
     descriptor = redirected_playback_descriptor(response, user: user)

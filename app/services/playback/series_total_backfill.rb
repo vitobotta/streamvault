@@ -37,6 +37,13 @@ module Playback
       end
 
       total = SeriesProgress.new(metadata.data[:episodes], finished: {}).total_episodes
+      # A response without episodes is a catalogue gap, not a series of zero
+      # episodes. Leave the entry for a later run.
+      unless total.positive?
+        result.skipped += 1
+        return
+      end
+
       entry.update_columns(
         series_total_episodes: total,
         series_total_episodes_synced_at: Time.current

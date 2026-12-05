@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_05_120000) do
   create_table "app_settings", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.text "realdebrid_api_key"
@@ -34,12 +34,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.integer "year"
-    t.index ["content_type"], name: "index_collection_entries_on_content_type"
     t.index ["user_id", "imdb_id"], name: "idx_collection_entries_unique", unique: true
     t.index ["user_id", "in_library"], name: "idx_collection_entries_library"
     t.index ["user_id", "in_wishlist"], name: "idx_collection_entries_wishlist"
     t.index ["user_id", "list_state"], name: "idx_collection_entries_state"
-    t.index ["user_id"], name: "index_collection_entries_on_user_id"
   end
 
   create_table "hls_sessions", force: :cascade do |t|
@@ -68,9 +66,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
     t.integer "user_id", null: false
     t.datetime "watched_at", null: false
     t.index ["user_id", "imdb_id", "content_type", "season_number", "episode_number"], name: "idx_playback_progresses_unique", unique: true
-    t.index ["user_id", "imdb_id"], name: "idx_playback_progresses_content"
-    t.index ["user_id"], name: "index_playback_progresses_on_user_id"
-    t.index ["watched_at"], name: "index_playback_progresses_on_watched_at"
+    t.index ["user_id", "watched_at"], name: "idx_playback_progresses_recent"
   end
 
   create_table "playlist_items", force: :cascade do |t|
@@ -85,7 +81,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
     t.integer "year"
     t.index ["playlist_id", "imdb_id", "content_type"], name: "idx_playlist_items_unique", unique: true
     t.index ["playlist_id", "position"], name: "idx_playlist_items_order"
-    t.index ["playlist_id"], name: "index_playlist_items_on_playlist_id"
   end
 
   create_table "playlists", force: :cascade do |t|
@@ -95,7 +90,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_04_120000) do
     t.datetime "updated_at", null: false
     t.bigint "user_id", null: false
     t.index ["user_id", "name"], name: "index_playlists_on_user_id_and_name", unique: true
-    t.index ["user_id"], name: "index_playlists_on_user_id"
   end
 
   create_table "solid_cache_entries", force: :cascade do |t|
