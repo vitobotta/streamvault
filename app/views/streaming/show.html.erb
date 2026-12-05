@@ -9,7 +9,6 @@
      data-video-player-type-value="<%= @type %>"
      data-video-player-season-value="<%= @season %>"
      data-video-player-episode-value="<%= @episode %>"
-     data-video-player-resume-at-value="<%= @resume_at %>"
      data-video-player-start-seconds-value="<%= @resume_at.present? ? @resume_at : 0 %>"
      data-video-player-duration-value="<%= @duration || 0 %>"
      data-video-player-title-value="<%= @title %>"
@@ -21,8 +20,7 @@
      data-video-player-subtitles-url-value="<%= transcode_subtitles_path %>"
      data-video-player-progress-url-value="<%= progress_streaming_path("play") %>"
      data-video-player-next-episode-url-value="<%= next_episode_streaming_path("play", playback: params[:playback]) if @type == "show" %>"
-     data-video-player-next-episode-prompt-seconds-value="<%= @next_episode_prompt_seconds %>"
-     data-video-player-resume-url-value="<%= resume_streaming_index_path %>">
+     data-video-player-next-episode-prompt-seconds-value="<%= @next_episode_prompt_seconds %>">
 
   <%# Top bar: back affordance plus the episode headline.  The episode name is
       the headline and the "Show · S01E02" line is the context, so an episode
@@ -39,9 +37,9 @@
 
     <div class="min-w-0 pt-1.5">
       <% if @display_subtitle.present? %>
-        <p data-video-player-target="positionLabel" class="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-white/60"><%= @display_subtitle %></p>
+        <p class="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-white/60"><%= @display_subtitle %></p>
       <% end %>
-      <h1 data-video-player-target="titleLabel" class="truncate text-base font-semibold leading-tight text-white drop-shadow sm:text-lg"><%= @display_title %></h1>
+      <h1 class="truncate text-base font-semibold leading-tight text-white drop-shadow sm:text-lg"><%= @display_title %></h1>
     </div>
   </div>
 

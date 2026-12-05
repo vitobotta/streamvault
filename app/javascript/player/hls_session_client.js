@@ -119,7 +119,6 @@ export class HlsSessionClient {
 
       const onPlaying = () => {
         this.finishSeek()
-        this.player.videoTarget.removeEventListener("playing", onPlaying)
       }
       this.player.videoTarget.addEventListener("playing", onPlaying, { once: true })
       this.seekTimeoutId = setTimeout(() => {

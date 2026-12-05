@@ -131,11 +131,14 @@ test("arrow keys entered from outside the list start at the matching end", () =>
 test("Escape closes the speed menu and returns focus to its toggle", () => {
   const { player, toggleButton, menu } = speedPlayer()
 
+  // The real closeTrackMenus is what hides the menu.
+  delete player.closeTrackMenus
+  player.scheduleUiHide = () => {}
+
   const event = keyEvent("Escape")
   player.onSpeedMenuKeydown(event)
 
   assert.equal(event.defaultPrevented, true)
-  assert.equal(player.menusClosed, true)
   assert.equal(menu.hidden, true)
   assert.equal(toggleButton.focused, true)
 })
@@ -153,7 +156,7 @@ test("keys the menu does not own are left to the browser", () => {
 test("the skip buttons seek by their own offset", () => {
   const { player } = speedPlayer()
   const offsets = []
-  player.seekRelative = (offset) => offsets.push(offset)
+  player.seekBySeconds = (offset) => offsets.push(offset)
 
   const back = { currentTarget: { dataset: { seekOffset: "-10" } }, preventDefault() {}, defaultPrevented: false }
   const forward = { currentTarget: { dataset: { seekOffset: "10" } }, preventDefault() {}, defaultPrevented: false }
@@ -162,6 +165,43 @@ test("the skip buttons seek by their own offset", () => {
   player.seekBy(forward)
 
   assert.deepEqual(offsets, [-10, 10])
+  assert.equal(player.overlayShown, true)
+})
+
+test("a skip button moves by exact seconds, like the arrow keys", () => {
+  const { player } = speedPlayer()
+  const targets = []
+  // 3 / 5400.6 * 5400.6 is 2.9999999999999996: a round trip through a
+  // percentage of the duration would land a second early.
+  player.knownDuration = 5400.6
+  player.isSeeking = false
+  player.playbackTimelineOffset = () => 0
+  player.videoTarget.currentTime = 13
+  player.currentTimeTarget = { textContent: "" }
+  player.updateSeekVisuals = () => {}
+  player.restartPlaybackAt = (seconds) => { targets.push(seconds) }
+
+  player.seekBy({ currentTarget: { dataset: { seekOffset: "-10" } }, preventDefault() {} })
+
+  assert.deepEqual(targets, [3])
+})
+
+test("a skip button without a usable offset does not seek", () => {
+  const { player } = speedPlayer()
+  const targets = []
+  player.knownDuration = 1000
+  player.isSeeking = false
+  player.playbackTimelineOffset = () => 0
+  player.videoTarget.currentTime = 100
+  player.currentTimeTarget = { textContent: "" }
+  player.updateSeekVisuals = () => {}
+  player.restartPlaybackAt = (seconds) => { targets.push(seconds) }
+
+  for (const seekOffset of ["", "0", "soon"]) {
+    player.seekBy({ currentTarget: { dataset: { seekOffset } }, preventDefault() {} })
+  }
+
+  assert.deepEqual(targets, [])
   assert.equal(player.overlayShown, true)
 })
 

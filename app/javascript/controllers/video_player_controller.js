@@ -123,7 +123,7 @@ export default class extends Controller {
       "subtitleControls", "subtitleMenu", "subtitleOptions", "subtitleButtonLabel", "subtitleOverlay",
       "nextEpisodePrompt", "nextEpisodeButton", "nextEpisodeStatus", "nextEpisodeLabel",
       "introPrompt",
-      "titleLabel", "positionLabel", "speedControls", "speedMenu", "speedButtonLabel",
+      "speedControls", "speedMenu", "speedButtonLabel",
       "pipButton", "pipNotice", "quality",
       "muteButton", "audioButton", "subtitleButton", "speedButton"
     ]
@@ -132,10 +132,10 @@ export default class extends Controller {
     return {
       streamingUrl: String, source: String, directStreamUrl: String, filename: String, imdbId: String, type: String,
       directPlayHint: Boolean,
-      season: String, episode: String, resumeAt: String, startSeconds: Number,
+      season: String, episode: String, startSeconds: Number,
       title: String, duration: Number, posterUrl: String,
       defaultLanguage: String, preferredLanguages: String,
-      tracksUrl: String, seekUrl: String, subtitlesUrl: String, resumeUrl: String,
+      tracksUrl: String, seekUrl: String, subtitlesUrl: String,
       nextEpisodeUrl: String, nextEpisodePromptSeconds: { type: Number, default: 90 }
     }
   }
@@ -214,7 +214,6 @@ export default class extends Controller {
     this.bufferingOverlayTimer = null
     this.pendingAppendBuffer = null
     this.quotaRetryTimer = null
-    this.quotaBlockedAtTime = null
     this.mseReadPaused = false
     this.mseQuotaErrorCount = 0
     this.maxParkMs = 0
@@ -383,7 +382,6 @@ export default class extends Controller {
     window.removeEventListener("pageshow", this.pageShowHandler)
     this.removeTextSubtitleTrack()
     if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
-    this.bufferQueue = []
     this.fmp4Buffer = null
     this.fmp4BufferSize = 0
     this.pendingSeekSeconds = null
@@ -889,11 +887,7 @@ export default class extends Controller {
     this.startSecondsValue = targetSeconds
     this.element.dataset.videoPlayerStartSecondsValue = targetSeconds.toString()
 
-    const url = new URL(this.streamingUrlValue, window.location.origin)
-    url.searchParams.set("start_seconds", targetSeconds)
-    if (this.selectedAudioStream) url.searchParams.set("audio_stream", this.selectedAudioStream)
-    if (this.burnedSubtitleSelected()) url.searchParams.set("subtitle_stream", this.selectedSubtitleStream)
-    const nextSrc = url.pathname + url.search
+    const nextSrc = this.buildMseStreamUrl(targetSeconds)
     this.streamingUrlValue = nextSrc
     this.element.dataset.videoPlayerStreamingUrlValue = nextSrc
     this.setupMseSource(nextSrc)
@@ -1552,7 +1546,6 @@ export default class extends Controller {
     this.quality = value === "auto" ? "auto" : value
     this.autoQuality = value === "auto"
     this.autoQualityStalls = 0
-    this.element.dataset.videoPlayerQualityValue = this.quality
     this.persistQuality()
 
     if (!this.playbackStarted) return
@@ -1754,11 +1747,12 @@ export default class extends Controller {
   // a manual seek uses, but triggered automatically by the watchdog.
   //
   // The recovery *attempt counter* is preserved across the restart so
-  // repeated stalls eventually give up (STREAM_MAX_RECOVERY_ATTEMPTS)
-  // instead of looping forever.  The *active* flag is NOT preserved:
-  // restartPlaybackAt and setupMseSource already clear it, and
-  // restoring it to true afterwards would permanently block all
-  // further recovery if the reconnect fetch produces no data (the
+  // repeated stalls eventually give up (MAX_RECOVERY_ATTEMPTS in the
+  // recovery monitor) instead of looping forever.  The *active* flag is
+  // NOT preserved: restartPlaybackAt and setupMseSource already clear it,
+  // and restoring it to true afterwards would permanently block all
+  // further recovery if the reconnect fetch produces no data
+  // (handleStreamStall returns early while the flag is set).
   async reconnectFromCurrentPosition() {
     const targetSeconds = Math.floor(this.currentPlaybackPosition())
     const savedAttempts = this.streamRecoveryAttempts
@@ -1776,8 +1770,8 @@ export default class extends Controller {
     // before calling us, so savedAttempts is 1 on the first stall, 2 on
     // the second, 3 on the third.  Skip the backoff on the first attempt
     // (no delay on a fresh stall).  During the sleep, streamRecoveryActive
-    // is still true (set by handleStreamStall) so the guard at
-    // handleStreamStall:1087 blocks concurrent re-entry.  The "Buffering…"
+    // is still true (set by handleStreamStall) so the guard at the top of
+    // handleStreamStall blocks concurrent re-entry.  The "Buffering…"
     // overlay is already shown by handleStreamStall and stays visible.
     if (savedAttempts >= 2) {
       await this.#sleep(2000)
@@ -2151,19 +2145,12 @@ export default class extends Controller {
 
   // ── Play / pause ──────────────────────────────────────────────────
 
-  // Relative seeks (skip buttons and arrow keys) reuse performSeek so remux
-  // streams, transcodes, and direct play all take their normal seek path.
-  seekRelative(offset) {
-    const duration = this.knownDuration
-    if (!(duration > 0) || !Number.isFinite(offset) || offset === 0) return
-
-    const target = Math.max(0, Math.min(duration, this.currentPlaybackPosition() + offset))
-    this.performSeek(target / duration)
-  }
-
+  // The skip buttons and the arrow keys share seekBySeconds, so both move by
+  // exact seconds and take the normal seek path of every playback mode.
   seekBy(event) {
     event.preventDefault()
-    this.seekRelative(Number(event.currentTarget.dataset.seekOffset))
+    const offset = Number(event.currentTarget.dataset.seekOffset)
+    if (Number.isFinite(offset) && offset !== 0) this.seekBySeconds(offset)
     this.showOverlayUi()
   }
 
@@ -2282,7 +2269,6 @@ export default class extends Controller {
     this.saveProgressSync()
     this.navigatingAway = true
     if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
-    this.bufferQueue = []
     this.fmp4Buffer = null; this.fmp4BufferSize = 0
   }
 
@@ -2481,7 +2467,6 @@ export default class extends Controller {
     if (!this.hasVideoTarget) return
     try {
       if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
-      this.bufferQueue = []
       this.fmp4Buffer = null; this.fmp4BufferSize = 0
       if (this.mediaSource) {
         if (this.mediaSource.readyState === "open") { try { this.mediaSource.endOfStream() } catch {} }
@@ -2922,18 +2907,6 @@ export default class extends Controller {
     return this.webVttParser().parse(text, offsetSeconds)
   }
 
-  parseWebVttCue(block) {
-    return this.webVttParser().parseCue(block)
-  }
-
-  parseCueTimestamp(value) {
-    return this.webVttParser().parseTimestamp(value)
-  }
-
-  cleanCueText(text) {
-    return this.webVttParser().cleanText(text)
-  }
-
   updateSubtitleOverlay(currentPos) {
     if (!this.hasSubtitleOverlayTarget) return
     this.ensureSubtitleWindow(currentPos)
@@ -3004,7 +2977,6 @@ export default class extends Controller {
     if (event.key === "Escape") {
       event.preventDefault()
       this.closeTrackMenus()
-      this.speedMenuTarget.classList.add("hidden")
       this.speedControlsTarget.querySelector("button")?.focus()
       return
     }
@@ -3715,14 +3687,6 @@ export default class extends Controller {
     this.overlayRetryHandler = null
   }
 
-  bufferedRangesDebug() {
-    const r = this.videoTarget.buffered
-    if (!r || r.length === 0) return "empty"
-    return Array.from({ length: r.length }, (_, i) =>
-      `[${r.start(i).toFixed(1)}-${r.end(i).toFixed(1)}]`
-    ).join(" ")
-  }
-
   // Show the overlay with a "Buffering..." message — used when the
   // video element runs out of data mid-playback (not a user seek).
   showBufferingOverlay() {
@@ -3832,13 +3796,5 @@ export default class extends Controller {
 
   saveProgressSync() {
     return this.progressReporter().saveSync()
-  }
-
-  progressPayload() {
-    return this.progressReporter().payload()
-  }
-
-  saveableDurationSeconds() {
-    return this.progressReporter().saveableDurationSeconds()
   }
 }

@@ -39,6 +39,15 @@ test("every target in the player view is declared by the controller", () => {
   }
 })
 
+test("every value attribute in the player view is declared, except the pinned progress URL", () => {
+  const dashed = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
+  const declared = Object.keys(VideoPlayerController.values).map(dashed)
+  const rendered = [...view.matchAll(/data-video-player-([a-z-]+)-value=/g)].map((match) => match[1])
+  assert.ok(rendered.length > 15)
+  // spec/requests/streaming_spec.rb pins the progress URL attribute.
+  assert.deepEqual(rendered.filter((name) => !declared.includes(name)), ["progress-url"])
+})
+
 test("the seek bar is a focusable, labelled slider that ends a drag on touchcancel", () => {
   const bar = tagWith('data-video-player-target="seekBar"')
   for (const attribute of ['role="slider"', 'tabindex="0"', 'aria-label="Seek"', 'aria-valuemin="0"', "aria-valuemax=", "aria-valuenow=", "aria-valuetext="]) {

@@ -146,12 +146,10 @@ export class MseBufferManager {
       this.player.sourceBuffer.appendBuffer(data)
       this.appendCount += 1
       this.player.pendingAppendBuffer = null
-      this.player.quotaBlockedAtTime = null
     } catch (error) {
       this.player.bufferAppending = false
       if (error.name === "QuotaExceededError") {
         this.player.pendingAppendBuffer = data
-        this.player.quotaBlockedAtTime ??= this.player.videoTarget.currentTime
         this.player.mseQuotaErrorCount += 1
         this.player.reportStall("mse_quota")
         if (!this.player.evictForQuota()) this.player.scheduleQuotaRetry()
