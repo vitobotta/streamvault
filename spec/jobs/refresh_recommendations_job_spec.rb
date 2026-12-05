@@ -43,6 +43,21 @@ RSpec.describe RefreshRecommendationsJob, type: :job do
   end
 
   describe '.enqueue_debounced' do
+    # Set here rather than inherited: a developer's .env supplies a token,
+    # a clean checkout does not.
+    before { ENV["TMDB_READ_ACCESS_TOKEN"] = "test_token" }
+
+    it 'neither takes the lock nor enqueues when TMDB is not configured' do
+      ENV["TMDB_READ_ACCESS_TOKEN"] = nil
+      allow(Rails.cache).to receive(:write)
+
+      expect {
+        described_class.enqueue_debounced(user.id)
+      }.not_to have_enqueued_job(described_class)
+
+      expect(Rails.cache).not_to have_received(:write)
+    end
+
     it 'enqueues a job when no lock is held' do
       allow(Rails.cache).to receive(:write)
         .with(anything, true, hash_including(unless_exist: true))
