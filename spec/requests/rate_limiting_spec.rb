@@ -78,7 +78,7 @@ RSpec.describe "Rate limiting", type: :request do
       params = { imdb_id: "tt1375666", type: "movie", progress_seconds: 0, duration_seconds: 0 }
 
       40.times { patch progress_streaming_path("play"), params: params }
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
 
       patch progress_streaming_path("play"), params: params
 

@@ -53,7 +53,7 @@ RSpec.describe "Playlists", type: :request do
     it "renders the index when the name is blank" do
       post playlists_path, params: { playlist: { name: "" } }
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
 
     it "renders the index when the name is blank and the account already has playlists" do
@@ -61,7 +61,7 @@ RSpec.describe "Playlists", type: :request do
 
       post playlists_path, params: { playlist: { name: "" } }
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include("EXISTING ONE")
     end
   end

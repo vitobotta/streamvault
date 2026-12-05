@@ -36,7 +36,7 @@ class PlaylistsController < ApplicationController
     @playlists = playlists_for_index
     build_item_counts
     flash.now[:alert] = e.record.errors.full_messages.to_sentence
-    render :index, status: :unprocessable_entity
+    render :index, status: :unprocessable_content
   end
 
   def update
@@ -45,7 +45,7 @@ class PlaylistsController < ApplicationController
     else
       @items = parental_content_policy.filter(@playlist.playlist_items.ordered)
       @ordered_ids = @playlist.playlist_items.ordered.pluck(:id)
-      render :show, status: :unprocessable_entity
+      render :show, status: :unprocessable_content
     end
   end
 

@@ -16,7 +16,7 @@ class CollectionsController < ApplicationController
   def update
     flags = requested_flags
     unless flags
-      render json: { error: "Invalid collection state" }, status: :unprocessable_entity
+      render json: { error: "Invalid collection state" }, status: :unprocessable_content
       return
     end
     return if reject_restricted_addition(flags)
@@ -25,7 +25,7 @@ class CollectionsController < ApplicationController
   rescue ActiveRecord::RecordInvalid => e
     respond_to do |format|
       format.html { redirect_back fallback_location: root_path, alert: e.record.errors.full_messages.join(", ") }
-      format.json { render json: { error: e.record.errors.full_messages.join(", ") }, status: :unprocessable_entity }
+      format.json { render json: { error: e.record.errors.full_messages.join(", ") }, status: :unprocessable_content }
     end
   rescue ActiveRecord::RecordNotFound, ActiveRecord::RecordNotUnique, ActiveRecord::StaleObjectError
     respond_to do |format|

@@ -58,7 +58,7 @@ class SettingsController < ApplicationController
       @user.password = nil
       @user.password_confirmation = nil
       @user.current_password = nil
-      render :show, status: :unprocessable_entity
+      render :show, status: :unprocessable_content
     end
   end
 
@@ -74,7 +74,7 @@ class SettingsController < ApplicationController
         redirect_to settings_path, notice: verification_notice(realdebrid_key, torbox_key)
       end
     else
-      render :show, status: :unprocessable_entity
+      render :show, status: :unprocessable_content
     end
   end
 

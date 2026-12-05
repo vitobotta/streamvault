@@ -17,7 +17,7 @@ class TranscodeSubtitlesController < ApplicationController
     when :empty_window
       head :no_content
     when :invalid_stream, :unsupported_track
-      render json: { error: "Subtitle track is not available" }, status: :unprocessable_entity
+      render json: { error: "Subtitle track is not available" }, status: :unprocessable_content
     when :timeout
       render json: { error: "Subtitle extraction timed out" }, status: :gateway_timeout
     else

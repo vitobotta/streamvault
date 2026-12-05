@@ -415,7 +415,7 @@ RSpec.describe "Age restrictions", type: :request do
     it "requires a settings lock to enable the restriction" do
       patch settings_path, params: { user: { child_account: "1", max_rating_age: "8" } }
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(user.reload.child_account).to eq(false)
     end
 
@@ -439,7 +439,7 @@ RSpec.describe "Age restrictions", type: :request do
       it "refuses to disable the restriction without the settings lock" do
         patch settings_path, params: { user: { child_account: "0", child_lock_current_password: "wrong" } }
 
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(restricted_user.reload.child_account).to eq(true)
       end
 
@@ -453,7 +453,7 @@ RSpec.describe "Age restrictions", type: :request do
       it "refuses to change the age cap without the settings lock" do
         patch settings_path, params: { user: { max_rating_age: "18" } }
 
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(restricted_user.reload.max_rating_age).to eq(13)
       end
 

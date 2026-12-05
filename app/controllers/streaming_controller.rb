@@ -166,10 +166,10 @@ class StreamingController < ApplicationController
     if result.success?
       render json: { success: true }
     else
-      render json: { error: result.error_message }, status: :unprocessable_entity
+      render json: { error: result.error_message }, status: :unprocessable_content
     end
   rescue ArgumentError => e
-    render json: { error: e.message }, status: :unprocessable_entity
+    render json: { error: e.message }, status: :unprocessable_content
   end
 
   # POST /streaming/stall_telemetry — structured, credential-free

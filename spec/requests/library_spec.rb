@@ -174,10 +174,10 @@ RSpec.describe "Library", type: :request do
 
     it "rejects an unknown list or a missing flag" do
       toggle("archive", true, "tt1375666")
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
 
       toggle("library", "", "tt1375666")
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(CollectionEntry.count).to eq(0)
     end
 

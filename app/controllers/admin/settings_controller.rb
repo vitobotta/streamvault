@@ -22,7 +22,7 @@ module Admin
       elsif @settings.update(attributes)
         redirect_to admin_settings_path, notice: "Team settings updated."
       else
-        render :show, status: :unprocessable_entity
+        render :show, status: :unprocessable_content
       end
     end
 
