@@ -13,15 +13,15 @@ Torrentio (the public instance at `torrentio.strem.fun`) is frequently down, Clo
 | Peak-hour congestion | Evening slowdowns (8 PM CET) | No shared load |
 | Torrentio API dependency | Single point of failure | Independent — doesn't use Torrentio at all |
 
-With `STREAM_PROVIDER=comet`, StreamVault uses Comet as the primary stream source with Torrentio as fallback. With `auto`, AIOStreams and Comet are queried in parallel first, then Torrentio. Streams from every configured provider are merged and ranked.
+With `STREAM_PROVIDER=comet`, StreamVault queries Comet and Torrentio together on every lookup and merges the two lists. `auto` adds AIOStreams if it is configured. Torrentio is not a standby: it is called each time, and a failed provider is skipped while the others still return streams.
 
 ## How it works
 
 ```
-StreamVault → Comet (self-hosted, VPS)              ← primary
+StreamVault → Comet (self-hosted, VPS)              ← queried on every lookup
                ├─ Jackett (self-hosted scrapers)     ← 1337x, TPB, etc.
                └─ Zilean (DMM hashlist index)        ← pre-computed hashes
-            ↘ Torrentio (public, via Tinyproxy)      ← fallback only
+            ↘ Torrentio (public, via Tinyproxy)      ← queried alongside, merged
 ```
 
 Comet speaks the standard Stremio addon protocol (`/stream/{type}/{id}.json` → `{ "streams": [...] }`), but encodes the debrid API key in a base64 config path segment (`/{b64config}/stream/...`) instead of Torrentio's `/realdebrid={key}/` prefix. StreamVault's `CometService` handles this transparently — `AvailableStreamsService` queries all configured providers in parallel and merges results.
@@ -41,7 +41,7 @@ Comet is configured with two independent scrapers — **neither uses the Torrent
 |------|---------|
 | `docker-compose.yml` | Comet + Postgres + Jackett, healthchecks, persistent volumes |
 | `overrides/` | Patched copies of Comet source files, bind-mounted read-only over the image |
-| `.env.example` | Configuration template — admin password, scraper settings |
+| `.env.example` | Configuration template: admin password, bind address, scraper settings |
 | `Caddyfile` | HTTPS reverse proxy (only needed for Stremio direct install) |
 
 ### Overrides
@@ -68,11 +68,19 @@ cd proxy/comet
 cp .env.example .env
 ```
 
-Edit `.env` — at minimum set a strong admin password:
+Edit `.env` and set two values before the first start:
 
 ```bash
+# Required. Compose refuses to start the stack while this is blank.
+# Generate one with: openssl rand -hex 16
 ADMIN_DASHBOARD_PASSWORD=your-strong-password
+
+# The VPS's Tailscale address (run: tailscale ip -4), so StreamVault
+# can reach Comet over the tailnet.
+BIND_IP=100.x.x.x
 ```
+
+Comet (port 8000) and Jackett (port 9117) are published on `BIND_IP` only. The default, `127.0.0.1`, keeps both reachable from the VPS itself and nowhere else. Do not set it to `0.0.0.0` or to the VPS's public address: Docker-published ports bypass host firewalls such as ufw, and Jackett's dashboard has no password until you set one, so anyone who finds port 9117 can read its API key.
 
 ### 2. Start (first boot — Jackett needs initialising)
 
@@ -100,19 +108,29 @@ docker compose up -d
 
 ### 3. (Optional) Configure Jackett indexers
 
-Open `http://<vps-ip>:9117` in a browser. Jackett ships with several public indexers pre-configured. Add or remove indexers as desired — more indexers mean broader search coverage but slower scrapes.
+Jackett's dashboard is published on `BIND_IP`, not on the public interface. Reach it from your own computer through an SSH tunnel:
+
+```bash
+ssh -N -L 9117:127.0.0.1:9117 <user>@<vps>
+```
+
+If you changed `BIND_IP`, put that address in place of `127.0.0.1`. Then open `http://localhost:9117`. A device on the same tailnet can also open `http://<BIND_IP>:9117` directly once `BIND_IP` is the Tailscale address.
+
+Set an admin password in the dashboard first, since Jackett starts without one. Jackett ships with several public indexers pre-configured. Add or remove indexers as desired. More indexers mean broader search coverage but slower scrapes.
 
 You don't need to configure a debrid service in Jackett — Comet handles debrid resolution itself. Jackett only searches for torrents; Comet takes the results and checks the debrid cache.
 
 ### 4. Verify
 
+Run these on the VPS. Replace `127.0.0.1` with the `BIND_IP` value from `.env` if you changed it.
+
 ```bash
 # Comet health
-curl http://localhost:8000/health
+curl http://127.0.0.1:8000/health
 # → {"status":"ok"}
 
 # Test stream search (should return streams via Jackett/Zilean)
-curl -s 'http://localhost:8000/stream/movie/tt1375666.json' | python3 -m json.tool | head -20
+curl -s 'http://127.0.0.1:8000/stream/movie/tt1375666.json' | python3 -m json.tool | head -20
 ```
 
 If you get `"streams": []`, the scrapers are still indexing — wait a minute and try again. If still empty, check the Comet logs: `docker compose logs comet`.
@@ -122,14 +140,14 @@ If you get `"streams": []`, the scrapers are still indexing — wait a minute an
 In StreamVault's `.env`:
 
 ```bash
-# Comet instance URL (use Tailscale IP for privacy — see below)
+# Comet instance URL. This must be the BIND_IP you set in Comet's .env.
 COMET_URL=http://<vps-tailscale-ip>:8000
 
-# Comet primary, Torrentio fallback
+# Query every configured provider and merge the results
 STREAM_PROVIDER=auto
 ```
 
-Restart StreamVault. Stream listings now come from Comet (via Jackett + Zilean) first, falling back to Torrentio only if Comet is unavailable.
+Restart StreamVault. Every lookup now queries Comet (via Jackett + Zilean) and Torrentio in parallel and merges the two lists. Torrentio is still called each time, so a lookup takes as long as the slower of the two.
 
 ### 6. (Optional) Enable background scraper
 
@@ -158,12 +176,14 @@ The VPS provider can see Comet's outbound scraping and debrid traffic (SNI revea
 
 ## STREAM_PROVIDER modes
 
-| Value | Primary | Fallback | When to use |
-|-------|---------|----------|-------------|
-| `torrentio` | Torrentio | — | Default, backward-compatible (no Comet needed) |
-| `comet` | Comet | Torrentio | Explicit Comet-first with fallback |
-| `aiostreams` | AIOStreams | Torrentio | Use an AIOStreams install, with Torrentio as backup |
-| `auto` | AIOStreams (if configured), then Comet (if configured) | Torrentio | Recommended — queries the configured providers in parallel |
+| Value | Providers queried, in order | Use it for |
+|-------|-----------------------------|------------|
+| `torrentio` | Torrentio | Default, no Comet needed |
+| `comet` | Comet, Torrentio | Comet alongside Torrentio |
+| `aiostreams` | AIOStreams, Torrentio | An AIOStreams install alongside Torrentio |
+| `auto` | AIOStreams (if configured), Comet (if configured), Torrentio | Recommended. Uses every provider you have configured |
+
+Every provider in a row is queried in parallel on each lookup and the results are merged. There is no fallback step. The order only decides which copy of a duplicate stream is kept: the provider listed first wins.
 
 ## HTTPS (for Stremio direct installation)
 
@@ -178,6 +198,8 @@ import /path/to/proxy/comet/Caddyfile
 
 Replace `comet.example.com` with your domain (DNS A record → VPS IP). Caddy handles TLS automatically.
 
+The Caddyfile proxies to `localhost:8000`, which matches the default `BIND_IP`. If `BIND_IP` is a Tailscale address, change that line to the same address.
+
 ## Troubleshooting
 
 **`{"status":"ok"}` but no streams** — Scrapers haven't indexed the content yet. First requests trigger a live scrape (5-10s via Jackett). Check `docker compose logs comet` for scraper errors. Verify the Jackett API key is set correctly in `.env`.
@@ -186,7 +208,9 @@ Replace `comet.example.com` with your domain (DNS A record → VPS IP). Caddy ha
 
 **Connection refused** — Comet or Jackett isn't running. Check `docker compose ps` and `docker compose logs comet`.
 
-**StreamVault shows "Could not connect to Comet"** — The VPS isn't reachable. If using Tailscale, verify both machines are on the same Tailnet. If using a public IP, verify port 8000 is open.
+**StreamVault shows "Could not connect to Comet".** Comet is not reachable at `COMET_URL`. Verify both machines are on the same tailnet and that `BIND_IP` in Comet's `.env` is the VPS's Tailscale address. With the default `127.0.0.1`, Comet answers only on the VPS itself.
+
+**Comet or Jackett is stopped after a reboot.** If `BIND_IP` is a Tailscale address, Docker can publish on it only while Tailscale is up. Check `docker compose ps`, and run `docker compose up -d` again once `tailscale status` shows the VPS online.
 
 **Comet works but StreamVault ignores it** — Check `STREAM_PROVIDER` is set to `auto` or `comet` (not `torrentio`), and `COMET_URL` is set. Restart StreamVault after changing `.env`.
 

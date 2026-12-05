@@ -6,6 +6,7 @@
 #
 # Replace:
 #   - comet.example.com  → your domain (DNS A record → VPS IP)
+#   - localhost:8000     → BIND_IP:8000 if BIND_IP in .env is not 127.0.0.1
 #
 # Add to your existing Caddyfile or run Caddy separately with this config.
 

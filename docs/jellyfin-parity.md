@@ -3,11 +3,11 @@
 StreamVault is a debrid streaming client, not a local media server. "Parity with
 Jellyfin" therefore splits into two tracks:
 
-- **Client parity** — everything a viewer uses in Jellyfin's web client. This is
-  the track that fits StreamVault's model and is the focus of this branch.
-- **Server parity** — local media scanning, Live TV/DVR, plugins, and hardware
-  transcoding. These are substantial new subsystems and should be separate
-  product decisions, not smuggled into a playback PR.
+- **Client parity**: everything a viewer uses in Jellyfin's web client. This is
+  the track that fits StreamVault's model and is the focus of the backlog below.
+- **Server parity**: local media scanning, Live TV/DVR, and plugins. These are
+  substantial new subsystems and should be separate product decisions, not
+  smuggled into a playback PR.
 
 Status: ✅ done · 🟡 partial · ⬜ missing
 
@@ -19,7 +19,7 @@ Status: ✅ done · 🟡 partial · ⬜ missing
 | 4 | Library | Books and comics | ⬜ | New media type, reader UI |
 | 5 | Library | Photos and home videos | ⬜ | New media type, gallery UI |
 | 6 | Library | Collections | ⬜ | User-curated groups distinct from playlists; reuse playlist item shape |
-| 7 | Library | Playlists | ✅ | Implemented in this branch: create, add, remove, reorder, delete |
+| 7 | Library | Playlists | ✅ | Create, add, remove, reorder, delete |
 | 8 | Library | Favourites | 🟡 | Wishlist covers "save for later"; add a distinct favourite flag and filter |
 | 9 | Library | Mark played / unplayed | ✅ | Detail, library, history, season and series actions; series progress stays in sync |
 | 10 | Library | Watched state and progress | ✅ | ProgressWriter, resume, continue watching, history |
@@ -33,9 +33,9 @@ Status: ✅ done · 🟡 partial · ⬜ missing
 | 18 | Playback | Direct play | ✅ | Native browser playback |
 | 19 | Playback | Remux | ✅ | Compatible video copied into fMP4 |
 | 20 | Playback | Transcoding | ✅ | FFmpeg fallback with audio normalisation |
-| 21 | Playback | Hardware-accelerated transcoding | ⬜ | VAAPI/QSV/NVENC detection, encoder selection, fallback |
-| 22 | Playback | Tone mapping | ⬜ | HDR→SDR filters in the transcode pipeline |
-| 23 | Playback | Quality and bitrate selection | ⬜ | Per-stream cap that selects a source or transcodes within a budget |
+| 21 | Playback | Hardware-accelerated transcoding | 🟡 | VideoToolbox, NVENC, QSV and AMF are verified with a test encode and fall back to libx264; on Linux detection is opt-in with `FFMPEG_ENCODER=auto`. VAAPI is not in the detection list and needs `FFMPEG_ENCODER` and `FFMPEG_HWACCEL` set by hand |
+| 22 | Playback | Tone mapping | ✅ | PQ and HLG sources are tone-mapped to SDR in the transcode filter chain, provided the ffmpeg build has `zscale` and `tonemap` |
+| 23 | Playback | Quality and bitrate selection | 🟡 | Player Quality menu (Auto, 1080p, 720p, 480p) caps resolution and bitrate per stream and is remembered in the browser; no account-level default, and the cap does not choose a smaller source |
 | 24 | Playback | Audio track selection | ✅ | Track picker and remux/transcode handling |
 | 25 | Playback | Subtitle track selection | ✅ | Embedded text and image tracks |
 | 26 | Playback | External subtitle search and download | 🟡 | SubDL fallback; no search/preview/choose UI or multiple providers |
@@ -67,7 +67,7 @@ Status: ✅ done · 🟡 partial · ⬜ missing
 | 52 | Platform | Backup and restore | ⬜ | Export/import of users, library state, and settings |
 | 53 | Platform | Metrics and monitoring | ⬜ | Health, playback, and provider metrics endpoint |
 | 54 | Platform | DLNA | ⬜ | Discovery and media serving protocol |
-| 55 | Platform | Mobile apps | 🟡 | Installable PWA; no native clients |
+| 55 | Platform | Mobile apps | 🟡 | Responsive web UI with an HLS path for iPhone Safari; not installable (the PWA manifest and service worker views have no route) and no native clients |
 | 56 | Platform | Themes and branding | 🟡 | One dark theme and accent token; no theme picker |
 | 57 | Platform | Localisation and RTL | ⬜ | UI is English-only with no locale files for product copy |
 | 58 | Platform | Accessibility audit | 🟡 | Focus states, labels and reduced-motion handling exist; no full audit |
@@ -79,8 +79,8 @@ one area cannot block the rest:
 
 1. **Playlists**: shipped.
 2. **Watched/unplayed toggles**: shipped.
-3. **Playback quality and bitrate cap** — settings plus source selection.
-4. **Hardware transcoding and tone mapping** — feature-detected, with software fallback.
+3. **Playback quality and bitrate cap**: the player Quality menu and the transcode ladder shipped. An account-level default and source selection within a budget remain.
+4. **Hardware transcoding and tone mapping**: shipped as encoder detection with software fallback and HDR to SDR tone mapping. VAAPI detection remains.
 5. **Subtitle search and download** — provider abstraction around SubDL.
 6. **Collections** — user-curated groups on top of the playlist item shape.
 7. **Profiles, avatars, and per-library permissions** — account model work.
@@ -91,7 +91,7 @@ one area cannot block the rest:
 12. **Local media library** — separate product track.
 13. **Platform admin** — webhooks, notifications, scheduled-task UI, plugins, backup, metrics, OIDC/LDAP, DLNA.
 
-## Playlist scope in this PR
+## Playlist scope
 
 - Per-account playlists with name and optional description.
 - Add a movie or show from its detail page.

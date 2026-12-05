@@ -124,7 +124,7 @@ Different tools for different jobs. If you want a permanent offline library, a d
 - **Your choice of debrid service**: RealDebrid and TorBox are both supported. Configure one or both; with both keys, streams from each are queried and merged. Each account can use its own key or share an administrator's team key.
 - **AIOStreams for aggregation**: point StreamVault at an AIOStreams install and it serves the sources and debrid services configured there, with no per-account key needed.
 - **Health endpoint** at `/up` for uptime checks.
-- **No analytics and no call-home.** The only outbound requests are to the metadata, stream, and subtitle services listed above.
+- **No analytics and no call-home.** The server only calls the services listed under [What it connects to](#what-it-connects-to).
 - **MIT licensed**, with no telemetry and no paid edition.
 
 ## How it works
@@ -164,6 +164,9 @@ A debrid path means a RealDebrid account, a TorBox account, or a configured AIOS
 | [Cinemeta](https://v3-cinemeta.strem.io) | Titles, posters, plots, episodes | Built in, no key |
 | [TMDB](https://www.themoviedb.org/settings/api) | Recommendations from your watch history | Optional, free key |
 | [SubDL](https://subdl.com/panel/api) | External subtitles for titles without embedded tracks | Optional, free key |
+| [IntroDB](https://introdb.app) | Intro timings for the skip-intro button on episodes | Built in, no key |
+
+One request does not come from the server: the sign-in page loads its backdrop image from `images.unsplash.com` in the visitor's browser.
 
 ## Quick start
 
@@ -179,7 +182,9 @@ ${EDITOR:-nano} .env
 docker compose up -d --build
 ```
 
-Set at minimum `SECRET_KEY_BASE`, the three `ACTIVE_RECORD_ENCRYPTION_*` values, `POSTGRES_PASSWORD`, and `OMDB_API_KEY`. Set `APP_DOMAIN` for a public deployment. The app is then on `http://localhost:3000` unless you changed `PORT`.
+Set at minimum `SECRET_KEY_BASE`, the three `ACTIVE_RECORD_ENCRYPTION_*` values, `POSTGRES_PASSWORD`, and `OMDB_API_KEY`. The app is then on `http://localhost:3000` unless you changed `PORT`.
+
+For a public deployment behind a TLS proxy, set `APP_DOMAIN` to the host name and set both `FORCE_SSL` and `ASSUME_SSL` to `true`. The template ships them as `false` so the plain HTTP quick start works; left that way behind a proxy, session cookies are not marked Secure.
 
 ### Create your first user
 
@@ -201,6 +206,8 @@ docker compose exec web bin/rails "admin:promote[you@example.com]"
 ```
 
 Without an email it promotes the oldest account. Only administrators can open `/admin/settings`; everyone else is redirected.
+
+Password reset by mail needs SMTP settings. Without them an administrator resets a password from the command line: see [Mail and password reset](docs/CONFIGURATION.md#mail-and-password-reset).
 
 ### Add a debrid key
 
@@ -243,9 +250,9 @@ docker compose exec web bin/rails series:backfill_totals
 | `TORBOX_API_BASE_URL` | TorBox API base URL | `https://api.torbox.app/v1/api` |
 | `STREAM_SOURCE_HOSTS` | Comma-separated hosts AIOStreams may resolve through | empty |
 | `FFMPEG_ENCODER` | Transcode encoder; `auto` picks a verified hardware encoder, unset keeps libx264 | unset |
-| `FORCE_SSL` | Redirect to HTTPS and mark cookies Secure; `false` for plain HTTP on a trusted network | `true` |
-| `ASSUME_SSL` | Trust `X-Forwarded-Proto` from a TLS-terminating proxy; `false` when Rails is reached directly | `true` |
-| `SOLID_QUEUE_IN_PUMA` | Run jobs inside the web process instead of the `worker` service | unset |
+| `FORCE_SSL` | Redirect to HTTPS and mark cookies Secure; `false` for plain HTTP on a trusted network | `true`; the template sets `false` |
+| `ASSUME_SSL` | Treat requests as HTTPS behind a TLS-terminating proxy; `false` when Rails is reached directly | `true`; the template sets `false` |
+| `SOLID_QUEUE_IN_PUMA` | `true` runs jobs inside the web process, for a single container without the `worker` service | `false` |
 | `JOB_PROCESSES` | Worker processes started by the `worker` service; each runs three threads | `1` |
 | `HLS_CLEANUP_IN_WEB` | Web process cleans up expired HLS sessions; `false` disables it | `true` |
 
@@ -259,7 +266,7 @@ The full list, provider modes, Cloudflare proxy setups, and reverse proxy notes 
 | Playback buffers during transcoding | CPU saturation in the web logs. Try a 1080p H.264 source before 4K, HEVC, or AV1 |
 | A resumed stream is CPU-heavy | Expected: a non-zero seek may re-encode to keep audio and video aligned |
 | Sign-in does not persist behind a proxy | HTTPS on the public URL, and the proxy must forward the original scheme and host |
-| Jobs never run, or recommendations stay stale | The `worker` service is up (`docker compose ps`, `docker compose logs -f worker`); the web container does not execute jobs unless `SOLID_QUEUE_IN_PUMA` is set |
+| Jobs never run, or recommendations stay stale | The `worker` service is up (`docker compose ps`, `docker compose logs -f worker`); the web container does not execute jobs unless `SOLID_QUEUE_IN_PUMA` is `true` |
 
 Logs and health:
 
