@@ -2,6 +2,8 @@
   <p class="kicker mb-2.5">Preferences</p>
   <h1 class="t-page">Settings</h1>
   <p class="mt-2 text-sm text-ink-400">Signed in as <span class="text-ink-200"><%= @user.email %></span></p>
+  <%# The sidebar holds the only other sign-out control and is hidden below 1024px. %>
+  <%= button_to "Sign out", destroy_user_session_path, method: :delete, class: "btn-secondary", form_class: "mt-4 lg:hidden" %>
 </div>
 
 <div class="grid gap-10 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-14">

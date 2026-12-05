@@ -4,12 +4,12 @@
 
     <div>
       <%= f.label :email, "Email", class: "field-label" %>
-      <%= f.email_field :email, autofocus: true, autocomplete: "email", class: "input-field", placeholder: "you@example.com" %>
+      <%= f.email_field :email, autofocus: true, autocomplete: "email", required: true, class: "input-field", placeholder: "you@example.com" %>
     </div>
 
     <div>
       <%= f.label :password, "Password", class: "field-label" %>
-      <%= f.password_field :password, autocomplete: "new-password", class: "input-field", placeholder: "Choose a password" %>
+      <%= f.password_field :password, autocomplete: "new-password", required: true, minlength: @minimum_password_length, class: "input-field", placeholder: "Choose a password" %>
       <% if @minimum_password_length %>
         <p class="field-hint"><%= @minimum_password_length %> characters minimum</p>
       <% end %>
@@ -17,13 +17,13 @@
 
     <div>
       <%= f.label :password_confirmation, "Confirm password", class: "field-label" %>
-      <%= f.password_field :password_confirmation, autocomplete: "new-password", class: "input-field", placeholder: "Repeat the password" %>
+      <%= f.password_field :password_confirmation, autocomplete: "new-password", required: true, class: "input-field", placeholder: "Repeat the password" %>
     </div>
 
     <%= f.submit "Create account", class: "btn-primary btn-lg w-full cursor-pointer mt-2" %>
   <% end %>
 
   <p class="mt-8 text-center text-sm text-ink-400">
-    Already have an account? <%= link_to "Sign in", new_session_path(resource_name), class: "text-iris-300 hover:text-iris-200" %>
+    Already have an account? <%= link_to "Sign in", new_session_path(resource_name), class: "text-iris-300 hover:text-ink-50" %>
   </p>
 <% end %>

@@ -4,13 +4,13 @@
 
     <div>
       <%= f.label :email, "Email", class: "field-label" %>
-      <%= f.email_field :email, autofocus: true, autocomplete: "email", class: "input-field", placeholder: "you@example.com" %>
+      <%= f.email_field :email, autofocus: true, autocomplete: "email", required: true, class: "input-field", placeholder: "you@example.com" %>
     </div>
 
     <%= f.submit "Send reset link", class: "btn-primary btn-lg w-full cursor-pointer mt-2" %>
   <% end %>
 
   <p class="mt-8 text-center text-sm text-ink-400">
-    <%= link_to "Back to sign in", new_session_path(resource_name), class: "text-iris-300 hover:text-iris-200" %>
+    <%= link_to "Back to sign in", new_session_path(resource_name), class: "text-iris-300 hover:text-ink-50" %>
   </p>
 <% end %>
