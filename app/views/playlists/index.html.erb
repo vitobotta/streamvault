@@ -1,3 +1,4 @@
+<% content_for :title, "Playlists · StreamVault" %>
 <div class="px-6 py-8">
   <div class="flex items-center justify-between mb-6">
     <div>
@@ -10,13 +11,11 @@
     <h2 class="text-lg font-semibold text-white mb-3">New playlist</h2>
     <%= form_with model: @playlist, url: playlists_path, class: "flex flex-col sm:flex-row gap-3" do |f| %>
       <div class="flex-1">
-        <%= f.text_field :name, class: "input-field", placeholder: "Playlist name", maxlength: 80, required: true %>
-        <% if @playlist.errors[:name].any? %>
-          <p class="text-xs text-red-400 mt-1"><%= @playlist.errors[:name].to_sentence %></p>
-        <% end %>
+        <%# A rejected name is reported once, by the flash alert above the page. %>
+        <%= f.text_field :name, class: "input-field", placeholder: "Playlist name", maxlength: 80, required: true, aria: { label: "Playlist name" } %>
       </div>
       <div class="flex-1">
-        <%= f.text_field :description, class: "input-field", placeholder: "Description (optional)" %>
+        <%= f.text_field :description, class: "input-field", placeholder: "Description (optional)", aria: { label: "Playlist description" } %>
       </div>
       <%= f.submit "Create playlist", class: "btn-primary cursor-pointer whitespace-nowrap" %>
     <% end %>

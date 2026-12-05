@@ -1,3 +1,4 @@
+<% content_for :title, "Team settings · StreamVault" %>
 <div class="px-6 py-8 max-w-2xl">
   <div class="mb-8 flex items-center justify-between gap-4">
     <div>
@@ -9,7 +10,7 @@
 
   <%= form_with model: @settings, url: admin_settings_path, method: :patch, class: "space-y-6" do |f| %>
     <% if @settings.errors.any? %>
-      <div class="bg-red-900/20 border border-red-800/40 rounded-lg p-4">
+      <div class="bg-red-900/20 border border-red-800/40 rounded-lg p-4" role="alert">
         <ul class="list-disc list-inside text-sm text-red-300">
           <% @settings.errors.full_messages.each do |msg| %>
             <li><%= msg %></li>
@@ -23,7 +24,7 @@
       <p class="text-xs text-sv-text-muted mb-4">Used by accounts that have not entered their own RealDebrid key.</p>
 
       <%= f.label :realdebrid_api_key, "Team API key", class: "block text-sm font-medium text-sv-text-muted mb-1.5" %>
-      <%= f.password_field :realdebrid_api_key, class: "input-field", value: "", placeholder: "Enter the team RealDebrid API key" %>
+      <%= f.password_field :realdebrid_api_key, class: "input-field", autocomplete: "off", value: "", placeholder: "Enter the team RealDebrid API key" %>
       <% if @settings.realdebrid_api_key.present? %>
         <p class="mt-2 text-xs text-sv-success">A team RealDebrid key is set. Leave the field blank to keep it.</p>
         <label class="mt-2 flex items-center gap-2 text-xs text-sv-text-muted">
@@ -40,7 +41,7 @@
       <p class="text-xs text-sv-text-muted mb-4">Used by accounts that select TorBox and have not entered their own TorBox key.</p>
 
       <%= f.label :torbox_api_key, "Team API key", class: "block text-sm font-medium text-sv-text-muted mb-1.5" %>
-      <%= f.password_field :torbox_api_key, class: "input-field", value: "", placeholder: "Enter the team TorBox API key" %>
+      <%= f.password_field :torbox_api_key, class: "input-field", autocomplete: "off", value: "", placeholder: "Enter the team TorBox API key" %>
       <% if @settings.torbox_api_key.present? %>
         <p class="mt-2 text-xs text-sv-success">A team TorBox key is set. Leave the field blank to keep it.</p>
         <label class="mt-2 flex items-center gap-2 text-xs text-sv-text-muted">
@@ -57,6 +58,6 @@
       <p class="text-xs text-sv-text-muted">If no team key is set, <code>REALDEBRID_API_KEY</code> and <code>TORBOX_API_KEY</code> from the environment are used. Environment values are never shown here.</p>
     </div>
 
-    <%= f.submit "Save team keys", class: "btn-primary cursor-pointer" %>
+    <%= f.submit "Save team keys", class: "btn-primary cursor-pointer", data: { page_loader: "form", page_loader_message: "Saving..." } %>
   <% end %>
 </div>

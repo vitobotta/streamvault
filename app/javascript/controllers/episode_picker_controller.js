@@ -1,5 +1,11 @@
 import { Controller } from "@hotwired/stimulus"
 
+// Every open fetches again, so reopening the drawer is the retry.
+const LOAD_FAILED = "Could not load sources. Close this episode and open it again to retry."
+
+// Static copy only, never response data.
+const message = (html) => `<p class="text-sm text-gold-400">${html}</p>`
+
 export default class extends Controller {
   static targets = ["episode", "drawer", "drawerContent", "chevron"]
   static values = { url: String }
@@ -50,10 +56,12 @@ export default class extends Controller {
     // auto-escaping (<%= %>) for all stream metadata.  Never introduce
     // raw/html_safe on stream[:title]/[:name]/[:filename] in that
     // partial - this innerHTML sink would turn it into an XSS vector.
+    // Same markup as the placeholder content/show.html.erb renders in a
+    // closed drawer, so the copy does not flip on the first click.
     drawerContent.innerHTML = `
-      <div class="flex items-center gap-2 text-sv-text-muted text-sm">
-        <div class="w-4 h-4 border-2 border-sv-accent border-t-transparent rounded-full animate-spin"></div>
-        Loading streams...
+      <div class="flex items-center gap-2.5 text-sm text-ink-300">
+        <span class="h-4 w-4 rounded-full border-2 border-white/15 border-t-iris-500 animate-spin"></span>
+        Loading sources
       </div>
     `
 
@@ -66,13 +74,20 @@ export default class extends Controller {
         headers: { "Accept": "text/html" }
       })
 
-      if (response.ok) {
+      // A redirect (expired session, invalid id) would hand us a whole page.
+      // An empty href reloads this page, which then goes through sign-in and
+      // comes back here rather than to the fragment URL.
+      if (response.redirected) {
+        drawerContent.innerHTML = message('Could not load sources. Your session may have ended. <a href="" class="underline underline-offset-2">Reload the page</a>')
+      } else if (response.status === 403) {
+        drawerContent.innerHTML = message("This title is not available for this account.")
+      } else if (response.ok) {
         drawerContent.innerHTML = await response.text()
       } else {
-        drawerContent.innerHTML = '<p class="text-sm text-sv-text-muted">Failed to load streams.</p>'
+        drawerContent.innerHTML = message(LOAD_FAILED)
       }
     } catch (e) {
-      drawerContent.innerHTML = '<p class="text-sm text-sv-text-muted">Failed to load streams.</p>'
+      drawerContent.innerHTML = message(LOAD_FAILED)
     }
   }
 }

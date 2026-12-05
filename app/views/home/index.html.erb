@@ -1,3 +1,4 @@
+<% content_for :title, "Home · StreamVault" %>
 <%
   # Nothing to show yet: no history, no recommendations, empty library and wishlist.
   has_content = @continue_watching.any? ||
@@ -38,11 +39,15 @@
 <% if @continue_watching.any? %>
   <%= render layout: "shared/rail", locals: { title: "Continue watching", count: "#{@continue_watching.size} titles", view_all_path: watch_history_index_path, emphasized: true } do %>
     <% @continue_watching.each_with_index do |item, index| %>
+      <% episode_label = item[:content_type] == "episode" ? [ "S#{format('%02d', item[:season].to_i)}E#{format('%02d', item[:episode].to_i)}", item[:episode_title] ].compact.join(" · ") : nil %>
+      <% progress_label = item[:progress_percentage].to_i.positive? ? "#{item[:progress_percentage].to_i}% watched" : nil %>
+      <%# The link's aria-label replaces its content, so it carries the episode and progress too. %>
       <%= render "shared/poster_card",
                  item: item,
                  priority: index < 4,
                  link_path: resume_streaming_index_path(type: item[:content_type] == "episode" ? "show" : "movie", imdb_id: item[:imdb_id]),
-                 subtitle: item[:content_type] == "episode" ? [ "S#{format('%02d', item[:season].to_i)}E#{format('%02d', item[:episode].to_i)}", item[:episode_title] ].compact.join(" · ") : "Continue",
+                 subtitle: episode_label || "Continue",
+                 play_label: [ "Resume #{item[:title]}", episode_label, progress_label ].compact.join(", "),
                  progress: item[:progress_percentage],
                  remove_path: watch_history_path(item[:history_id]),
                  remove_method: :delete,

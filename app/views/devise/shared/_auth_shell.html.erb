@@ -2,6 +2,7 @@
   title = local_assigns.fetch(:title)
   subtitle = local_assigns[:subtitle]
 %>
+<% content_for :title, "#{title} · StreamVault" %>
 <div class="auth-shell">
   <aside class="auth-aside">
     <div class="auth-aside__bg" style="background-image: url('https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=1600&q=80')"></div>
@@ -36,6 +37,13 @@
       <h1 class="t-page mb-2"><%= title %></h1>
       <% if subtitle.present? %>
         <p class="mb-8 text-sm text-ink-400"><%= subtitle %></p>
+      <% end %>
+
+      <% if alert.present? %>
+        <div class="flash-alert mb-5" role="alert"><%= alert %></div>
+      <% end %>
+      <% if notice.present? %>
+        <div class="flash-notice mb-5" role="status"><%= notice %></div>
       <% end %>
 
       <%= yield %>

@@ -1,3 +1,4 @@
+<% content_for :title, @query.present? ? "Search: #{@query} · StreamVault" : "Search · StreamVault" %>
 <div class="mb-8 md:mb-10">
   <p class="kicker mb-2.5">Find a title</p>
   <h1 class="t-page mb-6">Search</h1>
@@ -10,7 +11,10 @@
 </div>
 
 <% if @error.present? %>
-  <div class="flash-alert mb-6"><%= @error %></div>
+  <div class="flash-alert mb-6" role="alert">
+    <p class="min-w-0 flex-1"><%= @error %></p>
+    <%= link_to "Try again", search_index_path(q: @query), class: "shrink-0 font-semibold underline underline-offset-2", data: { page_loader: "link" } %>
+  </div>
 <% end %>
 
 <% if @results.present? %>
@@ -33,6 +37,7 @@
   <div class="poster-grid">
     <% @results.each do |result| %>
       <%= render "shared/poster_card",
+                 heading: :h2,
                  item: result,
                  link_path: content_path(type: result[:type], imdb_id: result[:imdb_id]),
                  preview_path: content_preview_path(type: result[:type], imdb_id: result[:imdb_id]),
@@ -41,6 +46,8 @@
   </div>
 
   <%= render "shared/pagination", pagination: @pagination, label: "Search" %>
+<% elsif @error.present? %>
+  <%# The search itself failed: the alert above says so. Do not blame the query. %>
 <% elsif @query.present? %>
   <div class="empty">
     <p class="kicker">No match</p>

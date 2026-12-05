@@ -1,6 +1,6 @@
 // Runs a real Stimulus controller from app/javascript/controllers in a vm
 // context with a small fake DOM: enough elements, selectors and events for the
-// browse-page controllers (content-preview, toggle-button), no layout and no
+// browse-page controllers (content-preview, toggle-button, ...), no layout and no
 // HTML parser. Imports are stripped and each one is supplied in `extraGlobals`,
 // like the video player harness does.
 import fs from "node:fs"
@@ -90,6 +90,8 @@ export class FakeElement extends EventTarget {
     this.append(...nodes)
   }
 
+  get parentElement() { return this.parent }
+
   get isConnected() {
     let node = this
     while (node.parent) node = node.parent
@@ -123,7 +125,28 @@ export class FakeElement extends EventTarget {
   }
 
   getBoundingClientRect() { return { ...this.rect } }
-  focus() { this.focused = true; this.ownerDocument && (this.ownerDocument.activeElement = this) }
+
+  // Elements built with element() have no ownerDocument: find the document
+  // through the tree so document.activeElement follows focus for them too.
+  focus() {
+    this.focused = true
+    let root = this
+    while (root.parent) root = root.parent
+    const doc = this.ownerDocument || (root.documentElement ? root : null)
+    if (doc) doc.activeElement = this
+  }
+
+  // A bubbling event also reaches every ancestor, with `target` kept on the
+  // element it was dispatched on (delegated listeners read it).
+  dispatchEvent(event) {
+    if (!event.bubbles) return super.dispatchEvent(event)
+    Object.defineProperty(event, "target", { value: this, configurable: true })
+    let result = true
+    for (let node = this; node; node = node.parent) {
+      result = EventTarget.prototype.dispatchEvent.call(node, event) && result
+    }
+    return result
+  }
 }
 
 export function element(tag, { className = "", data = {}, attrs = {}, text = "", children = [] } = {}) {
