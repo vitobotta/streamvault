@@ -386,6 +386,7 @@ test("native direct reconnect seeks back to the absolute playhead", () => {
   player.directStreamUrlValue = "/direct_stream?url=https%3A%2F%2Fexample.test%2Fmovie.mp4"
   player.element = { dataset: {} }
   player.currentPlaybackPosition = () => 120
+  player.directPlayActive = true
   player.isRemuxDirectPlay = () => false
   player.showBufferingOverlay = () => {}
   player.clearStallWatchdog = () => {}

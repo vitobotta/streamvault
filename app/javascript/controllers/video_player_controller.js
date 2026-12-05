@@ -561,15 +561,48 @@ export default class extends Controller {
     if (this.primedDirectPlayUrl === directUrl && this.videoTarget.readyState >= 1) {
       seekAndPlay()
     } else {
-      if (this.startSecondsValue > 0) {
-        this.videoTarget.addEventListener("loadedmetadata", seekAndPlay, { once: true })
-      }
+      if (this.startSecondsValue > 0) this.onDirectPlayMetadata(seekAndPlay)
       if (this.primedDirectPlayUrl !== directUrl) this.videoTarget.src = directUrl
       if (this.startSecondsValue <= 0) play()
     }
     this.primedDirectPlayUrl = null
     // Don't set playbackStarted=true or start progress watchdog here —
     // onVideoReady() sets them when "playing" fires.
+  }
+
+  // Run a callback on the metadata of the native source being loaded now.
+  // The element is reused by every later reload and fallback path, and a
+  // native seek target is an absolute time that must never be applied to a
+  // session-relative MSE, HLS or remux timeline.
+  onDirectPlayMetadata(callback) {
+    const loadToken = this.directPlayLoadToken = (this.directPlayLoadToken || 0) + 1
+    this.videoTarget.addEventListener("loadedmetadata", () => {
+      if (loadToken !== this.directPlayLoadToken || !this.isNativeDirectPlay()) return
+      callback()
+    }, { once: true })
+  }
+
+  // Position on the source timeline while a direct path is active. A native
+  // source that failed before its metadata reports currentTime 0, so the
+  // start position it was asked for is the only known answer.
+  directPlayPosition() {
+    if (this.isNativeDirectPlay() && this.videoTarget.readyState < 1) return this.startSecondsValue || 0
+    return this.currentPlaybackPosition()
+  }
+
+  // Leave native or remux direct play and return the position to carry onto
+  // the next path. Native time is absolute while every other path adds
+  // startSecondsValue, so the position is read before the flags flip and the
+  // offset is dropped: a later currentPlaybackPosition() then still agrees.
+  leaveDirectPlay() {
+    const position = this.directPlayPosition()
+    if (this.isNativeDirectPlay() && !(this.videoTarget.readyState < 1)) {
+      this.startSecondsValue = 0
+      this.element.dataset.videoPlayerStartSecondsValue = "0"
+    }
+    this.directPlayActive = false
+    this.remuxDirectPlay = false
+    return position
   }
 
   // Start remux direct play. Non-zero positions resolve to the preceding
@@ -1506,12 +1539,8 @@ export default class extends Controller {
 
     // Direct play copies the source untouched, so a fixed rung has to move
     // playback onto the transcode path.
-    if (this.isDirectPlay()) {
-      this.directPlayActive = false
-      this.remuxDirectPlay = false
-    }
-
-    this.restartPlaybackAt(Math.floor(this.currentPlaybackPosition()))
+    const position = this.isDirectPlay() ? this.leaveDirectPlay() : this.currentPlaybackPosition()
+    this.restartPlaybackAt(Math.floor(position))
   }
 
   // The rung the user pinned, or null when the server should decide.
@@ -1560,10 +1589,7 @@ export default class extends Controller {
     this.syncQualitySelect()
     // Direct play ignores the rung, so the next reconnect has to move onto the
     // transcode path for the downgrade to actually cap the stream.
-    if (this.isDirectPlay()) {
-      this.directPlayActive = false
-      this.remuxDirectPlay = false
-    }
+    if (this.isDirectPlay()) this.leaveDirectPlay()
     console.info(`[Player] Auto quality stepped down to ${next} after repeated stalls`)
     this.reportStall("quality_downgrade", { quality: next })
   }
@@ -1617,14 +1643,14 @@ export default class extends Controller {
     // to the absolute playhead after metadata is available.
     console.log(`[Player] Reconnecting direct play at ${targetSeconds}s`)
     const play = () => { void this.requestPlayback() }
-    this.videoTarget.addEventListener("loadedmetadata", () => {
+    this.onDirectPlayMetadata(() => {
       if (targetSeconds > 0) {
         this.videoTarget.addEventListener("seeked", play, { once: true })
         this.videoTarget.currentTime = targetSeconds
       } else {
         play()
       }
-    }, { once: true })
+    })
     this.videoTarget.src = this.urlWithPlaybackId(this.directStreamUrlValue)
     this.videoTarget.load()
   }
@@ -2391,7 +2417,7 @@ export default class extends Controller {
 
     if (this.isDirectPlay() && this.isSafari()) {
       console.warn("Safari native playback failed — falling back to HLS.")
-      const targetSeconds = Math.floor(this.currentPlaybackPosition())
+      const targetSeconds = Math.floor(this.directPlayPosition())
       this.startSecondsValue = targetSeconds
       this.element.dataset.videoPlayerStartSecondsValue = targetSeconds.toString()
       this.showBufferingOverlay()
@@ -2404,8 +2430,7 @@ export default class extends Controller {
     // directly to video transcoding instead of retrying the same codec.
     if (err.code === 2 && this.isNativeDirectPlay() && this.remuxDirectEligible()) {
       console.warn("Native direct network failed — falling back to remux.")
-      const targetSeconds = Math.floor(this.currentPlaybackPosition())
-      this.directPlayActive = false
+      const targetSeconds = Math.floor(this.leaveDirectPlay())
       this.startSecondsValue = targetSeconds
       this.element.dataset.videoPlayerStartSecondsValue = targetSeconds.toString()
       this.showBufferingOverlay()
@@ -2415,9 +2440,7 @@ export default class extends Controller {
 
     if (this.isDirectPlay()) {
       console.warn("Direct play failed — falling back to MSE/transcode.")
-      const targetSeconds = Math.floor(this.currentPlaybackPosition())
-      this.directPlayActive = false
-      this.remuxDirectPlay = false
+      const targetSeconds = Math.floor(this.leaveDirectPlay())
       this.streamingUrlValue = this.element.dataset.videoPlayerStreamingUrlValue
       this.restartPlaybackAt(targetSeconds)
     }
@@ -3410,7 +3433,10 @@ export default class extends Controller {
   seekToSeconds(requestedSeconds) {
     if (this.knownDuration <= 0) return
     const duration = this.knownDuration
-    const targetSeconds = Math.max(0, Math.min(duration, Math.floor(requestedSeconds)))
+    // A restart at the very end has nothing left to encode, so no playing
+    // event would ever release the seek. Stop one second short of it.
+    const latestSeconds = Math.floor(duration > 1 ? duration - 1 : duration)
+    const targetSeconds = Math.max(0, Math.min(latestSeconds, Math.floor(requestedSeconds)))
     if (targetSeconds === Math.floor(this.currentPlaybackPosition())) return
     this.seekResumePending = true
 

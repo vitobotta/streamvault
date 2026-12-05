@@ -54,14 +54,32 @@ test("ArrowLeft skips 15 seconds backward", () => {
   assert.deepEqual(player.seekTargets, [85])
 })
 
-test("backward skip clamps at the start and forward skip clamps at the duration", () => {
+test("backward skip clamps at the start and forward skip stops one second short of the end", () => {
   const player = keyboardPlayer({ position: 5 })
   player.onKeyDown(keyEvent("ArrowLeft"))
   assert.deepEqual(player.seekTargets, [0])
 
   const nearEnd = keyboardPlayer({ position: 995 })
   nearEnd.onKeyDown(keyEvent("ArrowRight"))
-  assert.deepEqual(nearEnd.seekTargets, [1000])
+  assert.deepEqual(nearEnd.seekTargets, [999])
+})
+
+test("a click at the far right of the seek bar never seeks to the full duration", () => {
+  const player = keyboardPlayer({ duration: 1000.7, position: 100 })
+  player.seekBarTarget = { getBoundingClientRect: () => ({ left: 0, width: 200 }) }
+
+  player.seek({ clientX: 200 })
+
+  // A restart at the duration has nothing to play, so isSeeking would never clear.
+  assert.deepEqual(player.seekTargets, [999])
+})
+
+test("a duration of one second or less keeps its own clamp", () => {
+  const player = keyboardPlayer({ duration: 1, position: 0 })
+
+  player.seekToSeconds(5)
+
+  assert.deepEqual(player.seekTargets, [1])
 })
 
 test("modifier chords, repeats, and interactive targets do not seek", () => {
