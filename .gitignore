@@ -40,10 +40,12 @@
 # Coverage report (SimpleCov)
 /coverage
 .DS_Store
-config/deploy.yml
 gotchas.md
 
 # Postgres data (Docker Compose bind mount)
 /data
 .learnings
 .hermes
+
+# Environment files of the proxy stacks (admin password, Jackett API key)
+/proxy/*/.env
