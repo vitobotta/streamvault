@@ -97,6 +97,33 @@ RSpec.describe Streams::ReleaseParser do
       end
     end
 
+    it "keeps SD and unlabelled Matroska H.264 below a 1080p HEVC release" do
+      {
+        "Movie.2023.720p.WEB-DL.DDP5.1.x264-GRP.mkv" => scores[:unknown],
+        "Movie.2023.480p.DVDRip.x264.AC3-GRP" => scores[:unknown],
+        "Movie.2023.HDCAM.x264-GRP" => scores[:unknown],
+        "Movie.2023.720p.WEB.AAC.x264-GRP.mp4" => scores[:direct_play]
+      }.each do |title, expected|
+        expect(score_for(title)).to eq(expected), title
+      end
+    end
+
+    it "ranks a 1080p HEVC release above lower-resolution or CAM H.264" do
+      [
+        [ "Movie.2023.720p.WEB-DL.x264-GRP.mkv", "Movie.2023.1080p.WEB-DL.x265-GRP.mkv" ],
+        [ "Movie.2023.480p.DVDRip.x264-GRP", "Movie.2023.1080p.BluRay.HEVC-GRP.mkv" ],
+        [ "Movie.2023.HDCAM.x264-GRP", "Movie.2023.1080p.WEB.H265-GRP" ]
+      ].each do |h264, hevc|
+        releases = [ h264, hevc ].map.with_index do |title, index|
+          parser.analyze(title: title).merge(resolve_url: "https://example.test/#{index}", title: title)
+        end
+
+        ranked = Streams::Ranker.new(default_language: "ENG", preferred_languages: []).call(releases)
+
+        expect(ranked.first.title).to eq(hevc), "#{h264} vs #{hevc}"
+      end
+    end
+
     it "reads the container from the filename when one is given" do
       expect(score_for("Movie 2023 1080p x264", filename: "Movie.2023.1080p.x264.mkv")).to eq(scores[:stream_copy])
       expect(score_for("Movie 2023 1080p x264", filename: "Movie.2023.1080p.x264.avi")).to eq(scores[:unknown])

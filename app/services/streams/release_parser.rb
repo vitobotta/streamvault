@@ -40,8 +40,9 @@ module Streams
       video_codec = detect_video_codec(text)
       audio_codec = detect_audio_codec(text)
       container = detect_container(filename.to_s.presence || text)
+      quality = quality(text)
       {
-        quality: quality(text),
+        quality: quality,
         raw_size: size_bytes(text) || 0,
         languages: languages(text),
         video_codec: video_codec,
@@ -51,7 +52,8 @@ module Streams
           video_codec: video_codec,
           audio_codec: audio_codec,
           container: container,
-          high_bit_depth: text.match?(HIGH_BIT_DEPTH_PATTERN)
+          high_bit_depth: text.match?(HIGH_BIT_DEPTH_PATTERN),
+          quality: quality
         )
       }
     end
