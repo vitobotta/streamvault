@@ -1130,6 +1130,33 @@ RSpec.describe Media::Transcoder do
       expect(described_class).not_to have_received(:capture_command).with(array_including("-skip_frame"), anything)
     end
 
+    it "transcodes a burned subtitle from the exact second without a keyframe probe" do
+      tracks = { "streams" => [
+        { "index" => 4, "codec_type" => "subtitle", "codec_name" => "hdmv_pgs_subtitle",
+          "tags" => { "language" => "fre" }, "disposition" => { "default" => 0 } }
+      ] }.to_json
+      allow(described_class).to receive(:capture_command) do |cmd, **_kwargs|
+        if cmd.include?("-skip_frame")
+          capture_result({ "frames" => [ { "best_effort_timestamp_time" => "596.5" } ] }.to_json)
+        elsif cmd.include?("-select_streams")
+          capture_result({ "streams" => [ x264_with_b_frames ] }.to_json)
+        else
+          capture_result(tracks)
+        end
+      end
+      timeline = {}
+
+      command = described_class.send(:build_ffmpeg_command,
+        "https://example.test/hls-burned-subtitle.mkv",
+        headers: {}, start_seconds: 600, subtitle_stream: "4",
+        output_spec: :hls, segment_dir: "/tmp/hls/burn", timeline: timeline)
+
+      expect(argument_pairs(command)).to include([ "-ss", "600.0" ])
+      expect(command).not_to include("-noaccurate_seek")
+      expect(timeline).to eq(start_seconds: 600.0)
+      expect(described_class).not_to have_received(:capture_command).with(array_including("-skip_frame"), anything)
+    end
+
     it "keeps the B-frame rule for callers that feed MSE" do
       expect(described_class.browser_safe_video?(x264_with_b_frames.transform_keys(&:to_sym).merge(has_b_frames: true))).to be(false)
       expect(described_class.browser_safe_video?(x264_with_b_frames.transform_keys(&:to_sym).merge(has_b_frames: true), allow_b_frames: true)).to be(true)
