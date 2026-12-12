@@ -61,7 +61,9 @@ RSpec.describe HlsSessionManager do
   end
 
   describe ".create" do
-    let(:process) { instance_double(Media::Transcoder::HlsProcess, pid: 4242, close_diagnostics: nil, diagnostic: "") }
+    let(:process) do
+      instance_double(Media::Transcoder::HlsProcess, pid: 4242, close_diagnostics: nil, diagnostic: "", start_seconds: 0.0)
+    end
     let(:arguments) do
       { user_id: user.id, input_url: "https://download.real-debrid.com/d/a/b.mkv", headers: {}, start_seconds: 0,
         audio_stream: nil, subtitle_stream: nil, default_language: "ENG", preferred_languages: [ "ENG" ] }
@@ -90,6 +92,16 @@ RSpec.describe HlsSessionManager do
       expect(HlsSession.exists?(foreign.id)).to be(true)
     ensure
       HlsSession.where(user: other_user).delete_all if other_user
+      FileUtils.rm_rf(created.storage_path) if created
+    end
+
+    it "hands back where the session's media starts" do
+      allow(process).to receive(:start_seconds).and_return(596.5)
+
+      created = described_class.create(**arguments, start_seconds: 600)
+
+      expect(created.timeline_start_seconds).to eq(596.5)
+    ensure
       FileUtils.rm_rf(created.storage_path) if created
     end
   end

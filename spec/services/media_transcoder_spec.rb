@@ -1055,6 +1055,86 @@ RSpec.describe Media::Transcoder do
       expect(pairs).not_to include([ "-c:a", "copy" ])
     end
 
+    def hls_command_at(start_seconds, video_stream:, keyframes: [], timeline: nil)
+      allow(described_class).to receive(:capture_command) do |cmd, **_kwargs|
+        if cmd.include?("-skip_frame")
+          capture_result({ "frames" => keyframes.map { |time| { "best_effort_timestamp_time" => time.to_s } } }.to_json)
+        else
+          capture_result({ "streams" => [ video_stream ] }.to_json)
+        end
+      end
+      described_class.send(:build_ffmpeg_command,
+        "https://example.test/hls-copy-#{start_seconds}-#{video_stream['codec_name']}.mkv",
+        headers: {},
+        start_seconds: start_seconds,
+        output_spec: :hls,
+        segment_dir: "/tmp/hls/copy",
+        timeline: timeline
+      )
+    end
+
+    let(:x264_with_b_frames) do
+      { "codec_name" => "h264", "width" => 1920, "height" => 1080, "pix_fmt" => "yuv420p", "has_b_frames" => 2 }
+    end
+
+    it "copies H.264 with B-frames, which MPEG-TS segments carry" do
+      timeline = {}
+      command = hls_command_at(0, video_stream: x264_with_b_frames, timeline: timeline)
+
+      expect(argument_pairs(command)).to include([ "-c:v", "copy" ])
+      expect(timeline).to eq(start_seconds: 0.0)
+    end
+
+    it "copies from the keyframe before a resume point and reports that keyframe as the start" do
+      timeline = {}
+      command = hls_command_at(600, video_stream: x264_with_b_frames, keyframes: [ 596.5 ], timeline: timeline)
+
+      expect(argument_pairs(command)).to include([ "-c:v", "copy" ])
+      expect(command).not_to include("-vf")
+      expect(command.index("-noaccurate_seek")).to be < command.index("-ss")
+      # Just past the keyframe, so the re-encoded audio starts with the video.
+      expect(argument_pairs(command)).to include([ "-ss", "596.75" ])
+      expect(timeline).to eq(start_seconds: 596.5)
+    end
+
+    it "keeps the margin when the requested second is on or just past the keyframe" do
+      [ 600.0, 600.05 ].each do |requested|
+        command = hls_command_at(requested, video_stream: x264_with_b_frames, keyframes: [ 600.0 ])
+
+        expect(argument_pairs(command)).to include([ "-c:v", "copy" ])
+        expect(argument_pairs(command)).to include([ "-ss", "600.25" ])
+      end
+    end
+
+    it "transcodes from the exact second when the keyframe is too far back" do
+      timeline = {}
+      too_far = 600 - described_class::HLS_COPY_MAX_PREROLL_SECONDS - 1
+      command = hls_command_at(600, video_stream: x264_with_b_frames, keyframes: [ too_far ], timeline: timeline)
+
+      expect(argument_pairs(command)).not_to include([ "-c:v", "copy" ])
+      expect(command).not_to include("-noaccurate_seek")
+      expect(timeline).to eq(start_seconds: 600.0)
+    end
+
+    it "transcodes from the exact second when no keyframe is found" do
+      command = hls_command_at(600, video_stream: x264_with_b_frames)
+
+      expect(argument_pairs(command)).not_to include([ "-c:v", "copy" ])
+    end
+
+    it "keeps transcoding video the browser cannot play as is" do
+      hevc = { "codec_name" => "hevc", "width" => 3840, "height" => 2160, "pix_fmt" => "yuv420p10le" }
+      command = hls_command_at(600, video_stream: hevc, keyframes: [ 599 ])
+
+      expect(argument_pairs(command)).not_to include([ "-c:v", "copy" ])
+      expect(described_class).not_to have_received(:capture_command).with(array_including("-skip_frame"), anything)
+    end
+
+    it "keeps the B-frame rule for callers that feed MSE" do
+      expect(described_class.browser_safe_video?(x264_with_b_frames.transform_keys(&:to_sym).merge(has_b_frames: true))).to be(false)
+      expect(described_class.browser_safe_video?(x264_with_b_frames.transform_keys(&:to_sym).merge(has_b_frames: true), allow_b_frames: true)).to be(true)
+    end
+
     it "applies generated input timestamps before -i on both output paths" do
       hls_command = described_class.send(:build_ffmpeg_command,
         "https://example.test/video.mkv",

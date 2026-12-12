@@ -202,6 +202,42 @@ test("repeated HLS recovery preserves absolute progress and subtitle positions",
   assert.deepEqual(installs, [[310, "310", null], [330, "330", null]])
 })
 
+test("an HLS seek that copies from an earlier keyframe uses that keyframe as the timeline start", async (t) => {
+  const { player, video, client } = fixture(t)
+  client.startSession = async () => ({ session_id: "copied", playlist_url: "/hls/copied/playlist", start_seconds: 596.5 })
+  player.isSeeking = true
+
+  await client.restart(600)
+
+  assert.equal(player.startSecondsValue, 596.5)
+  assert.equal(player.element.dataset.videoPlayerStartSecondsValue, "596.5")
+  assert.equal(video.currentTime, 0)
+  assert.equal(player.currentPlaybackPosition(), 596.5)
+})
+
+test("an HLS resume that copies from an earlier keyframe starts the timeline there", async (t) => {
+  const { player, client } = fixture(t)
+  client.startSession = async () => ({ session_id: "copied", playlist_url: "/hls/copied/playlist", start_seconds: 297.25 })
+
+  await client.start()
+
+  assert.equal(player.startSecondsValue, 297.25)
+  assert.equal(player.element.dataset.videoPlayerStartSecondsValue, "297.25")
+})
+
+test("an HLS start ignores a reported start it cannot trust", async (t) => {
+  for (const reported of [ undefined, null, "soon", -1, 900 ]) {
+    const { player, client } = fixture(t)
+    client.startSession = async () => ({ session_id: "s", playlist_url: "/hls/s/playlist", start_seconds: reported })
+    player.isSeeking = true
+
+    await client.restart(600)
+
+    assert.equal(player.startSecondsValue, 600, String(reported))
+    assert.equal(player.element.dataset.videoPlayerStartSecondsValue, "600", String(reported))
+  }
+})
+
 for (const ready of [true, false]) {
   test(`HLS pending playlist retains the installed timeline; ready=${ready}`, async (t) => {
     const { player, video, client, events } = fixture(t)

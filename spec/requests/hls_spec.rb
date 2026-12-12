@@ -33,6 +33,20 @@ RSpec.describe "HLS streaming", type: :request do
         expect(response).to have_http_status(:bad_gateway)
       end
     end
+
+    it "returns the media time the session starts at" do
+      process = instance_double(Media::Transcoder::HlsProcess, pid: 4242, start_seconds: 596.5)
+      allow(Media::Transcoder).to receive(:transcode_to_hls).and_return(process)
+      allow(HlsSessionManager).to receive(:monitor_process)
+
+      post "/hls/start", params: { source: source_token, start_seconds: 600 }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to include("start_seconds" => 596.5)
+      expect(Media::Transcoder).to have_received(:transcode_to_hls).with(anything, hash_including(start_seconds: 600))
+    ensure
+      HlsSession.where(user: user).find_each { |record| FileUtils.rm_rf(record.storage_path) }
+    end
   end
 
   describe "GET /hls/:id/playlist.m3u8" do

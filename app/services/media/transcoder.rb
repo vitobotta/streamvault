@@ -50,6 +50,17 @@ class Media::Transcoder
   KEYFRAME_INTERVAL_SECONDS = 2
   HLS_READ_RATE = "1.0"
   HLS_INITIAL_BURST_SECONDS = 30
+  # HLS seeks and resumes copy the video from the keyframe before the
+  # target, so playback starts up to this much earlier than asked. Beyond
+  # it the session transcodes and starts on the exact second.
+  HLS_COPY_MAX_PREROLL_SECONDS = 10
+  # A copied HLS session seeks FFmpeg just past the keyframe, not to the
+  # requested second. Seeking to the second kept the copied video from the
+  # keyframe but started the re-encoded audio at the second, so the first
+  # seconds played silent. The margin has to clear the 3/23 s FFmpeg
+  # subtracts from an input seek when the video has B-frames; 0.1 landed
+  # on the keyframe before the anchor.
+  HLS_COPY_SEEK_MARGIN_SECONDS = 0.25
   FMP4_READ_RATE = "1.0"
   FMP4_INITIAL_BURST_SECONDS = 30
   REMUX_READ_RATE = "1.05"
@@ -173,8 +184,13 @@ class Media::Transcoder
   class HlsProcess
     attr_reader :pid
 
-    def initialize(pid:, stderr_io:, stderr_thread:, stderr_buffer:, stderr_mutex:)
+    # Media time of the first frame. It can sit before the requested start
+    # when the video is copied from a keyframe.
+    attr_reader :start_seconds
+
+    def initialize(pid:, stderr_io:, stderr_thread:, stderr_buffer:, stderr_mutex:, start_seconds: 0.0)
       @pid = pid
+      @start_seconds = start_seconds
       @stderr_io = stderr_io
       @stderr_thread = stderr_thread
       @stderr_buffer = stderr_buffer
@@ -245,6 +261,7 @@ class Media::Transcoder
   def self.transcode_to_hls(input_url, segment_dir:, headers: {}, start_seconds: 0, audio_stream: nil, subtitle_stream: nil, default_language: nil, preferred_languages: [], wait_for_first_segment: true, telemetry_id: nil, quality: nil)
     FileUtils.mkdir_p(segment_dir)
 
+    timeline = {}
     cmd = build_ffmpeg_command(
       input_url,
       headers: headers,
@@ -256,7 +273,8 @@ class Media::Transcoder
       output_spec: :hls,
       segment_dir: segment_dir,
       telemetry_id: telemetry_id,
-      quality: quality
+      quality: quality,
+      timeline: timeline
     )
 
     err_rd, err_wr = IO.pipe
@@ -280,7 +298,8 @@ class Media::Transcoder
       stderr_io: err_rd,
       stderr_thread: stderr_thread,
       stderr_buffer: stderr_buf,
-      stderr_mutex: stderr_mutex
+      stderr_mutex: stderr_mutex,
+      start_seconds: timeline.fetch(:start_seconds, normalized_start_seconds(start_seconds))
     )
 
     return process unless wait_for_first_segment
@@ -743,7 +762,9 @@ class Media::Transcoder
   end
   private_class_method :format_vtt_timestamp
 
-  def self.build_ffmpeg_command(input_url, headers: {}, start_seconds: 0, audio_stream: nil, subtitle_stream: nil, default_language: nil, preferred_languages: [], output_spec: :fmp4, segment_dir: nil, remux: false, telemetry_id: nil, quality: nil)
+  # timeline, when given, receives :start_seconds, the media time the
+  # output starts at.
+  def self.build_ffmpeg_command(input_url, headers: {}, start_seconds: 0, audio_stream: nil, subtitle_stream: nil, default_language: nil, preferred_languages: [], output_spec: :fmp4, segment_dir: nil, remux: false, telemetry_id: nil, quality: nil, timeline: nil)
     header_str = ffmpeg_headers(headers)
     # Probe video stream and media tracks in parallel — these are
     # independent ffprobe calls that each take 1-3s on a cold cache.
@@ -780,11 +801,13 @@ class Media::Transcoder
     # A fixed rung needs a re-encode, so remux (and the HLS copy shortcut)
     # are only used for automatic quality.
     effective_remux = remux && !selected_burn_subtitle_track && quality_rung.nil?
+    hls_copy_plan = if output_spec == :hls && !selected_burn_subtitle_track && quality_rung.nil?
+      hls_copy_plan(input_url, headers: headers, video_stream: video_stream, start_seconds: seek_start_seconds)
+    end
+    timeline[:start_seconds] = hls_copy_plan ? hls_copy_plan[:anchor_seconds] : seek_start_seconds if timeline
     video_args = if selected_burn_subtitle_track
       [ *transcode_args, *bitrate_cap_args(quality_rung) ]
-    elsif effective_remux
-      [ "-c:v", "copy" ]
-    elsif output_spec == :hls && browser_safe_video?(video_stream) && seek_start_seconds.zero? && quality_rung.nil?
+    elsif effective_remux || hls_copy_plan
       [ "-c:v", "copy" ]
     else
       [ "-vf", video_filter(video_stream, quality_rung), *transcode_args, *bitrate_cap_args(quality_rung) ]
@@ -865,9 +888,19 @@ class Media::Transcoder
       # when behind, and the 30s initial burst still front-loads startup.
       cmd += [ "-readrate", FMP4_READ_RATE, "-readrate_initial_burst", FMP4_INITIAL_BURST_SECONDS.to_s ]
     end
-    cmd << "-noaccurate_seek" if effective_remux && seek_start_seconds.positive?
+    # A copied seek keeps the source keyframe and the packets up to the
+    # seek point instead of decoding and dropping them, so the video starts
+    # on that keyframe (the plan's anchor).
+    cmd << "-noaccurate_seek" if (effective_remux || hls_copy_plan) && seek_start_seconds.positive?
+    # Not capped at the requested second: a request just past the keyframe
+    # would lose the margin and land on the keyframe before it.
+    input_seek_seconds = if hls_copy_plan
+      (hls_copy_plan[:anchor_seconds] + HLS_COPY_SEEK_MARGIN_SECONDS).round(3)
+    else
+      seek_start_seconds
+    end
     # Input seeking (before -i): fast, uses the container's seek table.
-    cmd += [ "-ss", seek_start_seconds.to_s ] if seek_start_seconds.positive?
+    cmd += [ "-ss", input_seek_seconds.to_s ] if seek_start_seconds.positive?
     cmd += [ "-i", input_url ]
     if selected_burn_subtitle_track
       cmd += [ "-filter_complex", subtitle_burn_filter(
@@ -1500,7 +1533,7 @@ class Media::Transcoder
   end
   private_class_method :extract_video_stream
 
-  def self.browser_safe_video?(stream)
+  def self.browser_safe_video?(stream, allow_b_frames: false)
     return false unless stream.is_a?(Hash)
 
     codec = stream[:codec_name].to_s
@@ -1514,15 +1547,29 @@ class Media::Transcoder
       width <= MAX_COPY_VIDEO_WIDTH &&
       height <= MAX_COPY_VIDEO_HEIGHT &&
       SAFE_H264_PIXEL_FORMATS.include?(pix_fmt) &&
-      !stream[:has_b_frames]
+      (allow_b_frames || !stream[:has_b_frames])
     # Sources with B-frames cannot be stream-copied to fragmented MP4 for
     # MSE: +frag_keyframe fragments at keyframes in display order, but the
     # first packet by DTS in each fragment is a B-frame that depends on
     # the previous fragment's keyframe.  Chrome's MSE chunk demuxer rejects
     # these fragments with CHUNK_DEMUXER_ERROR_APPEND_FAILED.  Forcing a
-    # re-encode (without B-frames) avoids the decode error.
+    # re-encode (without B-frames) avoids the decode error.  HLS writes
+    # MPEG-TS segments that Safari plays natively, so it allows them.
   end
   public_class_method :browser_safe_video?
+
+  # Copy the video into HLS when the browser can play it as is. A start
+  # past zero copies from the keyframe before it (the anchor), so Safari
+  # and iOS resume or seek without a software encode. The cost is starting
+  # up to HLS_COPY_MAX_PREROLL_SECONDS early; past that, or when no
+  # keyframe is found, the caller transcodes from the exact second.
+  def self.hls_copy_plan(input_url, headers:, video_stream:, start_seconds:)
+    return nil unless browser_safe_video?(video_stream, allow_b_frames: true)
+
+    plan = probe_remux_seek(input_url, target_seconds: start_seconds, headers: headers)
+    plan if plan && plan[:skip_seconds] <= HLS_COPY_MAX_PREROLL_SECONDS
+  end
+  private_class_method :hls_copy_plan
 
   def self.positive_integer(value)
     integer = Integer(value, exception: false)

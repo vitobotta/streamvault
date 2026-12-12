@@ -7,6 +7,10 @@ class HlsSession < ApplicationRecord
 
   belongs_to :user
 
+  # Media time of the session's first frame, set when it starts. Not stored:
+  # only the start response needs it.
+  attr_accessor :timeline_start_seconds
+
   validates :session_id, presence: true, uniqueness: true, format: { with: SESSION_ID_PATTERN }
 
   def self.storage_path(record_id)
