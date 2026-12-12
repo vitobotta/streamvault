@@ -109,9 +109,9 @@ app/
 | Path | Entry point | Behaviour |
 |---|---|---|
 | Direct play | `DirectStreamController` | Proxies the resolved source with Range passthrough. No ffmpeg |
-| Remux | `TranscodeController` with `remux=1` | Copies video, normalises audio, corrects timestamps |
+| Remux | `TranscodeController` with `remux=1` | Copies video, normalises audio, corrects timestamps. After a fallback to transcode, the next seek tries remux again, up to twice per playback |
 | Transcode | `TranscodeController` | Re-encodes to browser-ready H.264/AAC fragmented MP4 |
-| HLS | `HlsController` / `HlsSessionManager` | Writes segments for iPhone Safari, which lacks MSE |
+| HLS | `HlsController` / `HlsSessionManager` | Writes segments for iPhone Safari, which lacks MSE. H.264 is copied from the keyframe up to 10 s before the start, and `/hls/start` returns the real start |
 
 ### Authorisation
 

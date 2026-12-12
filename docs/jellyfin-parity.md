@@ -34,7 +34,7 @@ Status: ✅ done · 🟡 partial · ⬜ missing
 | 19 | Playback | Remux | ✅ | Compatible video copied into fMP4 |
 | 20 | Playback | Transcoding | ✅ | FFmpeg fallback with audio normalisation |
 | 21 | Playback | Hardware-accelerated transcoding | 🟡 | VideoToolbox, NVENC, QSV and AMF are verified with a test encode and fall back to libx264; on Linux detection is opt-in with `FFMPEG_ENCODER=auto`. VAAPI is not in the detection list and needs `FFMPEG_ENCODER` and `FFMPEG_HWACCEL` set by hand |
-| 22 | Playback | Tone mapping | ✅ | PQ and HLG sources are tone-mapped to SDR in the transcode filter chain, provided the ffmpeg build has `zscale` and `tonemap` |
+| 22 | Playback | Tone mapping | ✅ | PQ and HLG sources are downscaled, then tone-mapped to SDR in the transcode filter chain, provided the ffmpeg build has `zscale` and `tonemap` |
 | 23 | Playback | Quality and bitrate selection | 🟡 | Player Quality menu (Auto, 1080p, 720p, 480p) caps resolution and bitrate per stream and is remembered in the browser; no account-level default, and the cap does not choose a smaller source |
 | 24 | Playback | Audio track selection | ✅ | Track picker and remux/transcode handling |
 | 25 | Playback | Subtitle track selection | ✅ | Embedded text and image tracks |
