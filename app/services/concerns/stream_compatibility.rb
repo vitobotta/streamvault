@@ -32,12 +32,21 @@ module StreamCompatibility
     webm: /\.webm\b/i
   }.freeze
 
+  # 10-bit H.264 (Hi10P) decodes in no browser, so it cannot be copied.
+  HIGH_BIT_DEPTH_PATTERN = /(?<![[:alnum:]])(?:hi10p?|10[\s._-]?bit)(?![[:alnum:]])/i
+
+  # Besides MP4, the containers whose H.264 video the remux path copies into
+  # fMP4.  A title without an extension (most debrid listings) is usually
+  # Matroska.
+  REMUXABLE_H264_CONTAINERS = [ "mkv", nil ].freeze
+
   # Compatibility tiers used for sorting.  Higher = more likely to play
   # without ffmpeg bottlenecks.
   #
   #   3 — Direct play ready:  MP4 + H.264 + AAC  (browser plays natively)
-  #   2 — Stream copy:        MP4 + H.264 + other audio (ffmpeg stream-copy
-  #                           video, transcode audio only)
+  #   2 — Stream copy:        8-bit H.264 in MP4, MKV or an untagged
+  #                           container (ffmpeg copies the video and
+  #                           transcodes audio only)
   #   1 — Partial transcode:  HEVC/AV1 (needs decode + re-encode, CPU-heavy)
   #   0 — Unknown / exotic:   everything else
   COMPATIBILITY_SCORES = {
@@ -78,14 +87,16 @@ module StreamCompatibility
 
   # Compute a numeric compatibility score for stream sorting.
   # Higher = more likely to play without ffmpeg bottlenecks.
-  def compatibility_score(video_codec:, audio_codec:, container:)
+  def compatibility_score(video_codec:, audio_codec:, container:, high_bit_depth: false)
     # Direct play eligible: MP4 + H.264 + AAC
     if container == "mp4" && video_codec == "h264" && audio_codec == "aac"
       return COMPATIBILITY_SCORES[:direct_play]
     end
 
-    # Stream copy: MP4 + H.264 (any audio — ffmpeg copies video, transcode audio)
-    if container == "mp4" && video_codec == "h264"
+    # Stream copy: 8-bit H.264 the remux path can copy (any audio — ffmpeg
+    # copies video, transcodes audio).  Ranking these below HEVC sent
+    # playback to 4K HDR sources that need a full software transcode.
+    if video_codec == "h264" && (container == "mp4" || (REMUXABLE_H264_CONTAINERS.include?(container) && !high_bit_depth))
       return COMPATIBILITY_SCORES[:stream_copy]
     end
 

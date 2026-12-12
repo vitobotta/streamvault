@@ -50,7 +50,8 @@ module Streams
         compatibility_score: compatibility_score(
           video_codec: video_codec,
           audio_codec: audio_codec,
-          container: container
+          container: container,
+          high_bit_depth: text.match?(HIGH_BIT_DEPTH_PATTERN)
         )
       }
     end

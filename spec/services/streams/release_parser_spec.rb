@@ -67,4 +67,56 @@ RSpec.describe Streams::ReleaseParser do
       expect(parser.analyze(title: "Movie.Name.2020.FINANCE.Documentary")[:languages]).to eq([])
     end
   end
+
+  describe "compatibility score" do
+    scores = StreamCompatibility::COMPATIBILITY_SCORES
+
+    def score_for(title, filename: nil)
+      parser.analyze(title: title, filename: filename)[:compatibility_score]
+    end
+
+    it "gives the copy tier to 8-bit H.264 the remux path can copy" do
+      {
+        "Movie.2023.1080p.BluRay.x264.DTS-GRP.mkv" => scores[:stream_copy],
+        "Movie.2023.1080p.WEB-DL.DDP5.1.H.264-GRP" => scores[:stream_copy],
+        "Movie.2023.1080p.WEB.h264-GRP.mp4" => scores[:stream_copy],
+        "Movie.2023.1080p.WEB.AAC.x264-GRP.mp4" => scores[:direct_play]
+      }.each do |title, expected|
+        expect(score_for(title)).to eq(expected), title
+      end
+    end
+
+    it "keeps 10-bit H.264 and other containers out of the copy tier" do
+      {
+        "Anime.S01E01.1080p.BluRay.Hi10P.x264.FLAC.mkv" => scores[:unknown],
+        "Anime.S01E01.1080p.BluRay.10bit.x264.mkv" => scores[:unknown],
+        "Anime.S01E01.1080p.BluRay.10-bit.H264.AAC" => scores[:unknown],
+        "Movie.2009.DVDRip.x264.MP3.avi" => scores[:unknown]
+      }.each do |title, expected|
+        expect(score_for(title)).to eq(expected), title
+      end
+    end
+
+    it "reads the container from the filename when one is given" do
+      expect(score_for("Movie 2023 1080p x264", filename: "Movie.2023.1080p.x264.mkv")).to eq(scores[:stream_copy])
+      expect(score_for("Movie 2023 1080p x264", filename: "Movie.2023.1080p.x264.avi")).to eq(scores[:unknown])
+    end
+
+    it "leaves HEVC in the transcode tier" do
+      expect(score_for("Movie.2023.2160p.UHD.BluRay.x265.HDR.DTS-HD.MA-GRP.mkv")).to eq(scores[:heavy_transcode])
+    end
+
+    it "ranks a remuxable 1080p H.264 release above a 4K HEVC release" do
+      releases = [
+        "Movie.2023.2160p.UHD.BluRay.x265.HDR.DTS-HD.MA-GRP.mkv",
+        "Movie.2023.1080p.BluRay.x264.DTS-GRP.mkv"
+      ].map.with_index do |title, index|
+        parser.analyze(title: title).merge(resolve_url: "https://example.test/#{index}", title: title)
+      end
+
+      ranked = Streams::Ranker.new(default_language: "ENG", preferred_languages: []).call(releases)
+
+      expect(ranked.map(&:resolve_url)).to eq([ "https://example.test/1", "https://example.test/0" ])
+    end
+  end
 end
