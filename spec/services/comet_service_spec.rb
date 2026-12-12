@@ -133,8 +133,11 @@ RSpec.describe CometService do
 
       streams = service.streams("tt2015381", "movie").data
 
-      expect(streams[0][:title]).to eq("Guardians of the Galaxy (2014) UHD BDRemux 2160p HDR, Dolby Vision [Hybrid].mkv")
-      expect(streams[1][:title]).to eq("Inception 2010 1080p BluRay x264-YTS.mkv")
+      # The remuxable x264 release ranks above the 4K HEVC one.
+      expect(streams.map { |s| s[:title] }).to eq([
+        "Inception 2010 1080p BluRay x264-YTS.mkv",
+        "Guardians of the Galaxy (2014) UHD BDRemux 2160p HDR, Dolby Vision [Hybrid].mkv"
+      ])
       # Two different releases must produce two distinct titles, never the
       # identical "[RD⚡] Comet 2160p" label Comet uses in `name`.
       expect(streams.map { |s| s[:title] }.uniq.size).to eq(2)
@@ -191,8 +194,8 @@ RSpec.describe CometService do
       stub_streams("tt2015381", "movie", [ cached_stream, uncached_stream ])
 
       streams = service.streams("tt2015381", "movie").data
-      expect(streams[0][:quality]).to eq("4K")
-      expect(streams[1][:quality]).to eq("1080p")
+      expect(streams.find { |s| s[:title].include?("Guardians") }[:quality]).to eq("4K")
+      expect(streams.find { |s| s[:title].include?("Inception") }[:quality]).to eq("1080p")
     end
   end
 

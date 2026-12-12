@@ -16,7 +16,8 @@ class HlsController < ApplicationController
 
   # POST /hls/start
   # Params: source (signed token), start_seconds, audio_stream, subtitle_stream
-  # Returns: { session_id: "...", playlist_url: "/hls/<id>/playlist.m3u8" }
+  # Returns: { session_id: "...", playlist_url: "/hls/<id>/playlist.m3u8",
+  #            start_seconds: media time of the first frame }
   def start
     source = resolved_source
 
@@ -38,7 +39,8 @@ class HlsController < ApplicationController
 
     render json: {
       session_id: session.session_id,
-      playlist_url: "/hls/#{session.session_id}/playlist.m3u8"
+      playlist_url: "/hls/#{session.session_id}/playlist.m3u8",
+      start_seconds: session.timeline_start_seconds
     }
   rescue ResolvedSource::Invalid
     render json: { error: "Invalid stream source" }, status: :bad_request

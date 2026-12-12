@@ -101,6 +101,9 @@ const REMUX_PRESENTATION_PROBE_TIMEOUT_MS = 500
 const MAX_REMUX_PRESENTATION_OFFSET_SECONDS = 1
 const REMUX_SEEK_TOLERANCE_SECONDS = 0.25
 const REMUX_SEEK_TIMEOUT_MS = 500
+// A failed remux start falls back to a software transcode. The next user
+// seek tries remux again, until this many fallbacks in one playback.
+const MAX_REMUX_FALLBACKS = 2
 const INTERACTIVE_SELECTOR = "button, a, input, textarea, select, [contenteditable='true']"
 // Arrow-key seek step. Large enough to be a useful jump, small enough
 // that a couple of presses do not overshoot a scene.
@@ -209,6 +212,8 @@ export default class extends Controller {
     this.mseFetchEnded = false
     this.pendingSeekSeconds = null
     this.remuxLoadToken = 0
+    this.remuxFallbackCount = 0
+    this.remuxPlanFailureReason = null
     this.remuxSeekController = null
     this.remuxLoadCleanup = null
     this.stallWatchdogTimer = null
@@ -657,7 +662,7 @@ export default class extends Controller {
     if (this.remuxSeekController === seekController) this.remuxSeekController = null
     if (token !== this.remuxLoadToken) return
     if (!plan) {
-      this.fallbackRemuxToMse(targetSeconds)
+      this.fallbackRemuxToMse(targetSeconds, this.remuxPlanFailureReason || "plan_unavailable")
       return
     }
 
@@ -665,7 +670,7 @@ export default class extends Controller {
     const inputSeekSeconds = Number(plan.input_seek_seconds ?? targetSeconds)
     const skipSeconds = Number(plan.skip_seconds)
     if (!Number.isFinite(anchorSeconds) || !Number.isFinite(inputSeekSeconds) || !Number.isFinite(skipSeconds)) {
-      this.fallbackRemuxToMse(targetSeconds)
+      this.fallbackRemuxToMse(targetSeconds, "plan_invalid")
       return
     }
 
@@ -680,8 +685,12 @@ export default class extends Controller {
   }
 
   async loadRemuxSeekPlan(targetSeconds, signal = null) {
+    this.remuxPlanFailureReason = null
     const source = this.sourceToken()
-    if (!source) return null
+    if (!source) {
+      this.remuxPlanFailureReason = "plan_no_source"
+      return null
+    }
 
     try {
       const endpoint = this.hasSeekUrlValue ? this.seekUrlValue : "/transcode/seek"
@@ -692,11 +701,17 @@ export default class extends Controller {
         headers: { "Accept": "application/json" },
         signal
       })
-      if (!response.ok) return null
+      if (!response.ok) {
+        this.remuxPlanFailureReason = `plan_http_${response.status}`
+        return null
+      }
       const plan = await response.json()
-      return plan.copy_safe === true ? plan : null
+      if (plan.copy_safe === true) return plan
+      this.remuxPlanFailureReason = "plan_not_copy_safe"
+      return null
     } catch (error) {
       if (error.name !== "AbortError") console.warn("Remux seek planning failed:", error)
+      this.remuxPlanFailureReason = "plan_error"
       return null
     }
   }
@@ -758,8 +773,9 @@ export default class extends Controller {
     }
     const playAfterSeek = (expectedTime) => {
       if (token !== this.remuxLoadToken) return
-      if (Math.abs(video.currentTime - expectedTime) > REMUX_SEEK_TOLERANCE_SECONDS) {
-        this.fallbackRemuxToMse(targetSeconds)
+      const landingError = video.currentTime - expectedTime
+      if (Math.abs(landingError) > REMUX_SEEK_TOLERANCE_SECONDS) {
+        this.fallbackRemuxToMse(targetSeconds, "seek_landing", { remux_seek_error_seconds: landingError })
         return
       }
       play()
@@ -840,14 +856,14 @@ export default class extends Controller {
           if (!seekPending || token !== this.remuxLoadToken) return
           seekPending = false
           cleanup()
-          this.fallbackRemuxToMse(targetSeconds)
+          this.fallbackRemuxToMse(targetSeconds, "seek_timeout")
         }, REMUX_SEEK_TIMEOUT_MS)
         try {
           video.currentTime = playbackStartSeconds
         } catch {
           seekPending = false
           cleanup()
-          this.fallbackRemuxToMse(targetSeconds)
+          this.fallbackRemuxToMse(targetSeconds, "seek_error")
         }
       } else {
         cleanup()
@@ -863,13 +879,53 @@ export default class extends Controller {
       if (completed || token !== this.remuxLoadToken) return
       completed = true
       cleanup()
-      this.fallbackRemuxToMse(targetSeconds)
+      this.fallbackRemuxToMse(targetSeconds, "load_timeout")
     }, STREAM_STALL_TIMEOUT_MS)
 
     video.autoplay = false
     video.src = remuxUrl
     // Assigning src starts resource selection; calling load() as well can
     // cancel and duplicate the same long-lived FFmpeg request.
+  }
+
+  shouldRetryRemux() {
+    const fallbacks = this.remuxFallbackCount || 0
+    if (fallbacks === 0 || fallbacks >= MAX_REMUX_FALLBACKS) return false
+    if (this.isDirectPlay() || this.fixedQuality()) return false
+    return this.remuxDirectEligible()
+  }
+
+  // Leave the MSE transcode for the native remux element. The remux branch
+  // of restartPlaybackAt then plans the keyframe and assigns the new src.
+  reenterRemuxDirectPlay() {
+    this.cancelMseContinuation()
+    if (this.fetchController) { this.fetchController.abort(); this.fetchController = null }
+    if (this.mediaSource) {
+      if (this.mediaSource.readyState === "open") { try { this.mediaSource.endOfStream() } catch {} }
+      this.mediaSource = null
+      this.sourceBuffer = null
+    }
+    clearTimeout(this.quotaRetryTimer)
+    this.quotaRetryTimer = null
+    clearTimeout(this.prematureEndRecoveryTimer)
+    this.prematureEndRecoveryTimer = null
+    clearTimeout(this.bufferAheadDeadlineTimer)
+    this.bufferAheadDeadlineTimer = null
+    this.bufferAheadDeadline = null
+    this.rebufferDeadline = null
+    this.clearSystemRebufferGate()
+    this.clearStallWatchdog()
+    this.fmp4Buffer = null
+    this.fmp4BufferSize = 0
+    this.pendingAppendBuffer = null
+    this.mseFetchEnded = false
+    this.mseReadPaused = false
+    const blobSrc = this.videoTarget.src
+    if (blobSrc?.startsWith("blob:")) this.playbackEngine().revokeObjectUrl(blobSrc)
+    this.streamRecoveryAttempts = 0
+    this.streamRecoveryActive = false
+    this.directPlayActive = true
+    this.remuxDirectPlay = true
   }
 
   mediaRangeContains(position, minAheadSeconds) {
@@ -880,7 +936,18 @@ export default class extends Controller {
     return false
   }
 
-  fallbackRemuxToMse(targetSeconds) {
+  // Every fallback is a software transcode on a host without a GPU, so it is
+  // reported with the branch that caused it. Telemetry must never block
+  // playback, so a reporting failure is ignored.
+  fallbackRemuxToMse(targetSeconds, reason = "unknown", details = {}) {
+    this.remuxFallbackCount = (this.remuxFallbackCount || 0) + 1
+    try {
+      this.reportStall("remux_fallback", {
+        remux_fallback_reason: reason,
+        remux_fallback_count: this.remuxFallbackCount,
+        ...details
+      })
+    } catch {}
     this.cancelRemuxLoad()
     this.remuxLoadToken += 1
     this.directPlayActive = false
@@ -3248,6 +3315,12 @@ export default class extends Controller {
       this.restartHlsSession(targetSeconds)
       return
     }
+
+    // A remux that fell back to the transcode gets another try on the next
+    // seek: the failure is often specific to one position (a slow keyframe
+    // probe, a missed seek deadline), and the rest of the film would
+    // otherwise stay on a full software encode.
+    if (this.shouldRetryRemux()) this.reenterRemuxDirectPlay()
 
     // Remux seeks resolve the preceding source keyframe and skip its
     // pre-roll in the native element, preserving -c:v copy.

@@ -146,4 +146,27 @@ RSpec.describe PlaybackTelemetryService do
       resume_offset_seconds: 0
     )
   end
+
+  it "keeps the reason a remux start fell back to the transcode" do
+    payload = service.record(
+      user_id: 3,
+      attributes: {
+        event: "remux_fallback",
+        path: "remux",
+        remux_fallback_reason: "seek\nlanding",
+        remux_fallback_count: "2",
+        remux_seek_error_seconds: "-0.375"
+      }
+    )
+
+    expect(payload).to include(
+      event: "remux_fallback",
+      remux_fallback_reason: "seek landing",
+      remux_fallback_count: 2,
+      remux_seek_error_seconds: -0.38
+    )
+
+    bounded = service.record(user_id: 3, attributes: { remux_fallback_count: 500, remux_seek_error_seconds: "NaN" })
+    expect(bounded).to include(remux_fallback_count: 100, remux_seek_error_seconds: 0)
+  end
 end

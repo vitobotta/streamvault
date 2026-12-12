@@ -35,6 +35,7 @@ export class HlsSessionClient {
         return
       }
 
+      this.applyTimelineStart(data, this.player.startSecondsValue)
       this.player.videoTarget.autoplay = false
       this.player.videoTarget.src = data.playlist_url
       this.player.videoTarget.load()
@@ -110,8 +111,7 @@ export class HlsSessionClient {
         return
       }
 
-      this.player.startSecondsValue = startSeconds
-      this.player.element.dataset.videoPlayerStartSecondsValue = startSeconds.toString()
+      this.applyTimelineStart(data, startSeconds)
       this.player.playbackObservation = null
       this.player.videoTarget.src = data.playlist_url
       this.player.videoTarget.load()
@@ -146,6 +146,19 @@ export class HlsSessionClient {
     } catch {
       // Best-effort teardown; the server-side TTL is the fallback.
     }
+  }
+
+  // A copied session starts on the keyframe before the requested second,
+  // and the server says where. The element's time 0 is that point, so the
+  // timeline offset must be it too, or every position after it is off.
+  applyTimelineStart(data, requestedSeconds) {
+    const requested = Number(requestedSeconds) || 0
+    const reported = Number(data?.start_seconds)
+    const valid = data?.start_seconds != null && Number.isFinite(reported) &&
+      reported >= 0 && reported <= requested
+    const startSeconds = valid ? reported : requested
+    this.player.startSecondsValue = startSeconds
+    this.player.element.dataset.videoPlayerStartSecondsValue = startSeconds.toString()
   }
 
   async startSession(source, startSeconds) {

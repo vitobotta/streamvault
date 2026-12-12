@@ -46,6 +46,7 @@ class HlsSessionManager
 
     @mutex.synchronize { @processes[session_id] = process }
     record.update!(pid: process.pid)
+    record.timeline_start_seconds = process.start_seconds
     monitor_process(session_id, process)
     record
   rescue StandardError
