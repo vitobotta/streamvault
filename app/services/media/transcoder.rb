@@ -1003,20 +1003,27 @@ class Media::Transcoder
 
   # Scale filter for a rung.  "auto" keeps the historical 1080p cap.
   def self.scale_filter(quality)
-    rung = QUALITY_LADDER[quality]
-    return SAFE_VIDEO_FILTER unless rung
-
-    max_height = rung[:max_height]
-    max_width = max_height * 16 / 9
-    "scale=w='min(#{max_width},iw)':h='min(#{max_height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p"
+    "#{size_filter(quality)},format=yuv420p"
   end
   private_class_method :scale_filter
 
-  # Tone mapping must run before the SDR scale/format step, otherwise the
-  # HDR-to-SDR conversion is applied to already-clipped values.
+  # Resize only, never above the source and never past the rung (1080p for
+  # auto).  It changes no pixel format, so it can run on 10-bit HDR frames.
+  def self.size_filter(quality)
+    max_height = QUALITY_LADDER.dig(quality, :max_height) || MAX_COPY_VIDEO_HEIGHT
+    max_width = max_height * 16 / 9
+    "scale=w='min(#{max_width},iw)':h='min(#{max_height},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+  end
+  private_class_method :size_filter
+
+  # Tone mapping must run before the SDR format step, otherwise the
+  # HDR-to-SDR conversion is applied to already-clipped values.  The resize
+  # goes first, while the frames are still 10-bit HDR: the tonemap chain
+  # converts every pixel to 32-bit float RGB, so running it at 4K cost four
+  # times the work of running it at the 1080p output size.
   def self.video_filter(video_stream, quality)
     filters = []
-    filters << HDR_TONEMAP_FILTER if hdr_video?(video_stream) && tonemap_available?
+    filters.push(size_filter(quality), HDR_TONEMAP_FILTER) if hdr_video?(video_stream) && tonemap_available?
     filters << scale_filter(quality)
     filters.join(",")
   end

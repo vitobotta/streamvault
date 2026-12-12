@@ -854,9 +854,39 @@ RSpec.describe Media::Transcoder do
         "pix_fmt" => "yuv420p10le", "color_transfer" => "smpte2084", "color_primaries" => "bt2020"
       )
 
-      expect(video_filter(command)).to start_with("zscale=t=linear:npl=100")
+      expect(video_filter(command)).to include("zscale=t=linear:npl=100")
       expect(video_filter(command)).to include("tonemap=tonemap=hable:desat=0")
       expect(video_filter(command)).to include("format=yuv420p")
+    end
+
+    it "downscales HDR frames before the float tonemap chain" do
+      allow(described_class).to receive(:tonemap_available?).and_return(true)
+      command = command_for(
+        "codec_name" => "hevc", "width" => 3840, "height" => 2160,
+        "pix_fmt" => "yuv420p10le", "color_transfer" => "smpte2084", "color_primaries" => "bt2020"
+      )
+      size = "scale=w='min(1920,iw)':h='min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"
+
+      # No format change before the tonemap: the resize has to keep the
+      # 10-bit HDR samples, or the HDR-to-SDR conversion sees clipped values.
+      expect(video_filter(command)).to start_with("#{size},zscale=t=linear:npl=100")
+      expect(video_filter(command)).to end_with(described_class::SAFE_VIDEO_FILTER)
+    end
+
+    it "downscales HDR frames to the selected rung before tone mapping" do
+      allow(described_class).to receive(:tonemap_available?).and_return(true)
+      allow(described_class).to receive(:capture_command)
+        .and_return(capture_result({ "streams" => [ {
+          "codec_name" => "hevc", "width" => 3840, "height" => 2160,
+          "pix_fmt" => "yuv420p10le", "color_transfer" => "smpte2084", "color_primaries" => "bt2020"
+        } ] }.to_json))
+
+      command = described_class.send(:build_ffmpeg_command, "https://example.test/video.mkv",
+        headers: {}, start_seconds: 0, quality: "720p")
+
+      expect(video_filter(command)).to start_with(
+        "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,zscale=t=linear"
+      )
     end
 
     it "skips tone mapping when the build lacks zscale" do
