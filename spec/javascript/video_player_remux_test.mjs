@@ -361,3 +361,161 @@ test("remux startup falls back when native playback clamps the local seek", () =
   assert.equal(fallbackTarget, 125)
   assert.equal(playCount, 0)
 })
+
+test("a remux plan the server refuses falls back with its reason reported", async () => {
+  const player = new VideoPlayerController()
+  const reports = []
+  player.remuxLoadToken = 0
+  player.remuxFallbackCount = 0
+  player.streamingUrlValue = "/transcode?source=abc"
+  player.element = { dataset: {} }
+  player.selectedAudioStream = null
+  player.selectedSubtitleStream = null
+  player.subtitleTracks = []
+  player.sourceToken = () => "abc"
+  player.reportStall = (event, details) => { reports.push({ event, details }) }
+  player.setupMseSource = () => {}
+  const previousFetch = harness.fetchHandler
+  harness.fetchHandler = async () => ({ ok: true, json: async () => ({ copy_safe: false }) })
+
+  try {
+    await player.loadRemuxAt(125)
+  } finally {
+    harness.fetchHandler = previousFetch
+  }
+
+  assert.deepEqual(JSON.parse(JSON.stringify(reports)), [
+    { event: "remux_fallback", details: { remux_fallback_reason: "plan_not_copy_safe", remux_fallback_count: 1 } }
+  ])
+  assert.equal(player.remuxDirectPlay, false)
+})
+
+test("a failed plan request names its HTTP status", async () => {
+  const player = new VideoPlayerController()
+  player.sourceToken = () => "abc"
+  const previousFetch = harness.fetchHandler
+  harness.fetchHandler = async () => ({ ok: false, status: 502 })
+
+  try {
+    assert.equal(await player.loadRemuxSeekPlan(125), null)
+  } finally {
+    harness.fetchHandler = previousFetch
+  }
+
+  assert.equal(player.remuxPlanFailureReason, "plan_http_502")
+})
+
+test("a clamped remux seek reports how far it landed from the target", () => {
+  const player = new VideoPlayerController()
+  const listeners = {}
+  let currentTime = 0
+  let fallback
+  player.remuxLoadToken = 1
+  player.remuxLoadCleanup = null
+  player.videoTarget = {
+    buffered: timeRanges([[0, 6]]),
+    readyState: 2,
+    autoplay: true,
+    get currentTime() { return currentTime },
+    set currentTime(_value) { currentTime = 4.5 },
+    addEventListener: (name, callback) => { listeners[name] = callback },
+    removeEventListener: (name, callback) => {
+      if (listeners[name] === callback) delete listeners[name]
+    },
+    play: () => Promise.resolve()
+  }
+  player.fallbackRemuxToMse = (...args) => { fallback = args }
+
+  player.loadRemuxSource("/transcode?remux=1", 5, 125, 1)
+  listeners.loadeddata()
+  listeners.seeked()
+
+  assert.deepEqual(JSON.parse(JSON.stringify(fallback)), [ 125, "seek_landing", { remux_seek_error_seconds: -0.5 } ])
+})
+
+function fellBackPlayer({ fallbacks = 1, quality = "auto", eligible = true } = {}) {
+  const player = new VideoPlayerController()
+  const calls = { loadRemuxAt: [], setupMseSource: [], aborted: 0, endOfStream: 0 }
+  player.element = { dataset: {} }
+  player.remuxFallbackCount = fallbacks
+  player.quality = quality
+  player.directPlayActive = false
+  player.remuxDirectPlay = false
+  player.hlsSessionId = null
+  player.streamingUrlValue = "/transcode?source=abc"
+  player.selectedAudioStream = null
+  player.selectedSubtitleStream = null
+  player.subtitleTracks = []
+  player.streamRecoveryAttempts = 0
+  player.remuxDirectEligible = () => eligible
+  player.fetchController = { abort: () => { calls.aborted += 1 } }
+  player.mediaSource = { readyState: "open", endOfStream: () => { calls.endOfStream += 1 } }
+  player.sourceBuffer = {}
+  player.videoTarget = { src: "", pause: () => {} }
+  player.showSeekingOverlay = () => {}
+  player.stopProgressWatchdog = () => {}
+  player.clearSubtitleCues = () => {}
+  player.reloadTextSubtitlesAt = () => {}
+  player.resetProgressBaseline = () => {}
+  player.clearSystemRebufferGate = () => {}
+  player.clearStallWatchdog = () => {}
+  player.loadRemuxAt = (target) => { calls.loadRemuxAt.push(target) }
+  player.setupMseSource = (url) => { calls.setupMseSource.push(url) }
+  return { player, calls }
+}
+
+test("the next seek after a remux fallback tries remux again", () => {
+  const { player, calls } = fellBackPlayer()
+
+  player.restartPlaybackAt(500)
+
+  assert.deepEqual(calls.loadRemuxAt, [ 500 ])
+  assert.deepEqual(calls.setupMseSource, [])
+  assert.equal(player.remuxDirectPlay, true)
+  assert.equal(player.directPlayActive, true)
+  assert.equal(calls.aborted, 1)
+  assert.equal(calls.endOfStream, 1)
+  assert.equal(player.fetchController, null)
+  assert.equal(player.mediaSource, null)
+  assert.equal(player.sourceBuffer, null)
+})
+
+test("remux is not retried once a playback has fallen back twice", () => {
+  const { player, calls } = fellBackPlayer({ fallbacks: 2 })
+
+  player.restartPlaybackAt(500)
+
+  assert.deepEqual(calls.loadRemuxAt, [])
+  assert.equal(calls.setupMseSource.length, 1)
+  assert.equal(player.remuxDirectPlay, false)
+})
+
+test("remux is not retried without a fallback, on a pinned quality, or when ineligible", () => {
+  for (const options of [ { fallbacks: 0 }, { quality: "720p" }, { eligible: false } ]) {
+    const { player, calls } = fellBackPlayer(options)
+
+    player.restartPlaybackAt(500)
+
+    assert.deepEqual(calls.loadRemuxAt, [], JSON.stringify(options))
+    assert.equal(calls.setupMseSource.length, 1, JSON.stringify(options))
+  }
+})
+
+test("each remux fallback counts toward the retry limit", () => {
+  const player = new VideoPlayerController()
+  player.remuxLoadToken = 0
+  player.remuxLoadCleanup = null
+  player.element = { dataset: {} }
+  player.streamingUrlValue = "/transcode?source=abc"
+  player.selectedAudioStream = null
+  player.selectedSubtitleStream = null
+  player.subtitleTracks = []
+  player.reportStall = () => { throw new Error("telemetry down") }
+  player.setupMseSource = () => {}
+
+  player.fallbackRemuxToMse(10, "seek_timeout")
+  player.fallbackRemuxToMse(20, "seek_timeout")
+
+  assert.equal(player.remuxFallbackCount, 2)
+  assert.equal(player.startSecondsValue, 20)
+})

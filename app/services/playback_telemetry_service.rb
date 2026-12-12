@@ -56,6 +56,9 @@ class PlaybackTelemetryService
       video_height: bounded_log_integer(attributes[:video_height], 0, 16_384),
       start_seconds: finite_log_number(attributes[:start_seconds]),
       quality: sanitize_log_value(attributes[:quality], 8),
+      remux_fallback_reason: sanitize_log_value(attributes[:remux_fallback_reason], 32),
+      remux_fallback_count: bounded_log_integer(attributes[:remux_fallback_count], 0, 100),
+      remux_seek_error_seconds: finite_log_number(attributes[:remux_seek_error_seconds]),
       user_id: user_id
     }
 
